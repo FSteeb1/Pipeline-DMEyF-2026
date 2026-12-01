@@ -1,0 +1,18 @@
+# Datos y resultados: no se suben
+input/*
+output/*
+reportes/*
+datos/*
+!*/.gitkeep
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Credenciales
+.env
+*.key
+*credentials*.json
