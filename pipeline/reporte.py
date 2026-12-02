@@ -15,9 +15,10 @@ COLUMNAS = ["mes_corrida", "mes", "modelo", "metrica", "valor"]
 
 
 def agregar_metricas(mes_corrida, filas):
-    """filas: lista de (mes, modelo, metrica, valor). Si ese mes ya se había corrido, reemplaza sus filas."""
+    """filas: lista de (mes, modelo, metrica, valor). Reemplaza las filas previas de esa corrida y esos meses."""
     nuevas = pd.DataFrame([(mes_corrida, *fila) for fila in filas], columns=COLUMNAS)
     if METRICAS.exists():
         previas = pd.read_csv(METRICAS)
-        nuevas = pd.concat([previas[previas["mes_corrida"] != mes_corrida], nuevas], ignore_index=True)
+        repetidas = (previas["mes_corrida"] == mes_corrida) & previas["mes"].isin(nuevas["mes"].unique())
+        nuevas = pd.concat([previas[~repetidas], nuevas], ignore_index=True)
     guardar(lambda ruta: nuevas.to_csv(ruta, index=False), METRICAS)

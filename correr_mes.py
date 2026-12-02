@@ -1,7 +1,7 @@
 """Procesa un mes de punta a punta: python correr_mes.py input/<yyyymm>.csv
 
 Etapas: ingesta; validación de datos; clases; features; entrenamiento, scoring y calibración de cada modelo;
-decisión de envíos y métricas. Mide el tiempo de cada etapa. Si todas terminan, anota el mes en
+decisión de envíos; desempeño real de m-2, cuyas bajas ya se conocen; y métricas. Mide el tiempo de cada etapa. Si todas terminan, anota el mes en
 datos/meses_procesados.csv; si una falla, frena y el mes se puede volver a correr.
 """
 import csv
@@ -10,6 +10,7 @@ import time
 from datetime import datetime
 
 from pipeline.decision import decidir
+from pipeline.desempeno import medir
 from pipeline.entrenamiento import entrenar, leer_config
 from pipeline.features import calcular_features
 from pipeline.ingesta import MESES_PROCESADOS, ingestar
@@ -70,6 +71,8 @@ def correr_mes(ruta_csv):
         tablas[modelo] = reloj.medir(f"scoring_{modelo}", puntuar, mes, modelo, features,
                                      config["calibracion"]["clientes_por_grupo"])
     decisiones = reloj.medir("decision", decidir, mes, tablas, config)
+    # Cuando llega m se conocen las bajas de m-2: su desempeño real
+    medidas = reloj.medir("desempeno", medir, mes_conocido(mes))
 
     total = reloj.total()
     envios = decisiones.groupby("estrategia")["enviar"].sum()
@@ -78,7 +81,8 @@ def correr_mes(ruta_csv):
                         (mes, None, "clientes", ingesta["clientes"]),
                         (mes, None, "variables_anuladas", len(validacion["anuladas"])),
                         (mes, None, "variables_con_aviso", len(validacion["avisos"]))]
-                     + [(mes, estrategia, "envios", int(n)) for estrategia, n in envios.items()])
+                     + [(mes, estrategia, "envios", int(n)) for estrategia, n in envios.items()]
+                     + medidas)
     anotar_procesado(mes, ingesta["sha256"], total)
 
     print(f"\n{mes} procesado en {total} s. Anuladas: {validacion['anuladas'] or 'ninguna'}. "
