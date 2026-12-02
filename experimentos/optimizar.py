@@ -1,6 +1,6 @@
-"""Búsqueda de hiperparámetros con Optuna. Parte del entrenamiento offline, no de la producción.
+"""Búsqueda de hiperparámetros del modelo ponderado con Optuna. Parte del entrenamiento offline, no de la producción.
 
-Modelo: BAJA+2 es positivo con peso 1, y BAJA+1 y BAJA+3 son positivos con un peso que también se busca.
+Modelo ponderado: BAJA+2 es positivo con peso 1, y BAJA+1 y BAJA+3 son positivos con un peso que también se busca.
 Entrena con 201903 a 201905 y elige por el AUC de 201908 contra BAJA+2. No entrena con junio porque saber
 si un cliente de junio es BAJA+3 requiere mirar septiembre, posterior al mes de validación.
 Para ir más rápido entrena con todas las bajas y una muestra de los CONTINUA.
@@ -17,18 +17,16 @@ import numpy as np
 import optuna
 
 from pipeline.features import calcular_features
+from pipeline.ganancia import ganancia_suavizada
 from pipeline.semillas import SEMILLAS
 from pipeline.target import CLASES
 
 MESES_ENTRENA = [201903, 201904, 201905]
 MES_VALIDA = 201908
 MUESTRA_CONTINUA = 0.10
-GANANCIA_ACIERTO, COSTO_ESTIMULO = 1_072_500, 27_500
-# La curva de ganancia se suaviza con un promedio móvil de 501 envíos antes de buscar su máximo
-VENTANA_SUAVIZADO = 501
 BASE_OPTUNA = Path("datos/optuna.db")
-RESULTADO = Path("experimentos/resultados/optimizacion_f.json")      # la mejor prueba
-PRUEBAS = Path("experimentos/resultados/optimizacion_f_pruebas.csv")  # todas las pruebas
+RESULTADO = Path("experimentos/resultados/optimizacion_ponderado.json")      # la mejor prueba
+PRUEBAS = Path("experimentos/resultados/optimizacion_ponderado_pruebas.csv")  # todas las pruebas
 FIJOS = {"objective": "binary", "metric": "auc", "bagging_freq": 1, "max_bin": 31,
          "feature_pre_filter": False, "verbose": -1, "seed": SEMILLAS[0]}
 
@@ -49,19 +47,6 @@ def armar_datos():
 
 def pesos(clase, peso_baja1, peso_baja3):
     return np.select([clase == "BAJA+1", clase == "BAJA+3"], [peso_baja1, peso_baja3], 1.0)
-
-
-def ganancia_suavizada(probabilidad, es_baja2):
-    """Máximo de la curva de ganancia suavizada y la cantidad de envíos donde se alcanza.
-
-    No fija un rango de envíos: el mejor corte cambia con la cantidad de bajas de cada mes.
-    """
-    orden = np.argsort(-probabilidad, kind="stable")
-    acumulada = np.cumsum(np.where(es_baja2[orden], GANANCIA_ACIERTO, -COSTO_ESTIMULO))
-    suavizada = np.convolve(acumulada, np.ones(VENTANA_SUAVIZADO) / VENTANA_SUAVIZADO, mode="valid")
-    mejor = int(np.argmax(suavizada))
-    # suavizada[k] promedia los cortes de k + 1 a k + 501 envíos: su centro es k + 251
-    return float(suavizada[mejor]), mejor + VENTANA_SUAVIZADO // 2 + 1
 
 
 def main():
@@ -103,7 +88,7 @@ def main():
         return modelo.best_score["valid_0"]["auc"]
 
     BASE_OPTUNA.parent.mkdir(parents=True, exist_ok=True)
-    estudio = optuna.create_study(direction="maximize", study_name="modelo_f",
+    estudio = optuna.create_study(direction="maximize", study_name="ponderado",
                                   storage=f"sqlite:///{BASE_OPTUNA.as_posix()}", load_if_exists=True,
                                   sampler=optuna.samplers.TPESampler(seed=SEMILLAS[0]))
     hechas = len([t for t in estudio.trials if t.state == optuna.trial.TrialState.COMPLETE])
