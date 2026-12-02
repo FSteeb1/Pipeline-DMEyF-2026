@@ -16,3 +16,6 @@ __pycache__/
 .env
 *.key
 *credentials*.json
+
+# Scripts que no se suben
+local/

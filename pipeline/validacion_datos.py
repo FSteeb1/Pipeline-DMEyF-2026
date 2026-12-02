@@ -1,14 +1,16 @@
 """Paso 2: validación de los datos del mes.
 
-Toma la copia del mes (datos/crudo), convierte los valores a número y controla columnas, clientes,
-ceros y nulos. Guarda el mes validado en datos/historia y las medidas de calidad en datos/calidad.
-Frena si el mes no es confiable. Si una variable viene entera en cero y eso no es normal, la pasa a NULL.
+Toma la copia del mes (datos/crudo), convierte los valores a número y controla columnas, clientes y
+cada variable. Guarda el mes validado en datos/historia y las medidas de calidad en datos/calidad.
+Frena si el mes no es confiable. Si una variable viene entera en cero y eso no puede ser casualidad,
+la pasa a NULL. Si la distribución de una variable cambia más que lo habitual, avisa.
 """
 import os
 import sys
 from pathlib import Path
 
 import duckdb
+import numpy as np
 import pandas as pd
 
 from pipeline.ingesta import mes_anterior
@@ -19,14 +21,26 @@ CARPETA_CALIDAD = Path("datos/calidad")
 ESQUEMA = Path("pipeline/esquema.csv")
 CLAVE = ["numero_de_cliente", "foto_mes"]
 
+# Los umbrales salen de la exploración de 201901 a 202006 (ver docs/umbrales.md).
 # Con menos meses previos no hay con qué comparar. Se comparan como máximo los últimos 12.
 MESES_MINIMOS = 3
 MESES_COMPARADOS = 12
-
-# PARÁMETROS PROVISORIOS, MODIFICAR DESPUÉS
-PERMANENCIA_MINIMA = 0.95
-CEROS_NORMALES_MAXIMOS = 0.90
-CAMBIO_QUE_AVISA = 0.30
+# Clientes: lo normal fue que siga entre el 99,4% y el 99,9% del total, y entre el 99,89% y el 99,99%
+# de los activos. Un archivo cortado pierde activos e inactivos por igual.
+PERMANENCIA_QUE_AVISA = 0.99
+PERMANENCIA_ACTIVOS_MINIMA = 0.99
+VARIABLE_DE_ACTIVIDAD = "ctrx_quarter"
+# Los que no siguen se reparten entre deciles de numero_de_cliente: lo normal fue que el decil con más
+# tenga entre el 15% y el 24%. Si falta un rango entero de clientes, ese decil se acerca al 100%.
+CONCENTRACION_MAXIMA = 0.50
+# Una variable en cero para todos se anula si normalmente al menos esta cantidad de clientes
+# tiene un valor distinto de cero: que ninguno lo tenga no puede ser casualidad.
+CLIENTES_CON_VALOR_MINIMO = 100
+# PSI: avisa si supera este valor y además el doble del máximo que tuvo la variable en los meses previos.
+PSI_QUE_AVISA = 0.25
+VECES_EL_MAXIMO_NORMAL = 2
+GRUPOS_PSI = 10        # grupos para los valores distintos de cero, además de "nulo" y "cero"
+MINIMO_PSI = 1e-4      # proporción mínima de un grupo, para no dividir por cero
 
 
 class ErrorDeValidacion(Exception):
@@ -61,55 +75,102 @@ def convertir_a_numeros(con, ruta_crudo, variables):
     con.execute(f"CREATE OR REPLACE TABLE mes AS SELECT {claves}, {valores} FROM {origen}")
 
 
-def controlar_permanencia(con, mes, carpeta_historia):
-    """Parte de los clientes del mes anterior que sigue en este. None si no hay mes anterior."""
-    anterior = carpeta_historia / f"{mes_anterior(mes)}.parquet"
-    if not anterior.exists():
-        return None
-    permanencia = con.execute(f"""
-        SELECT avg(CASE WHEN m.numero_de_cliente IS NULL THEN 0 ELSE 1 END)
-        FROM read_parquet('{anterior.as_posix()}') AS a
-        LEFT JOIN mes AS m USING (numero_de_cliente)
-    """).fetchone()[0]
-    if permanencia < PERMANENCIA_MINIMA:
-        raise ErrorDeValidacion(
-            f"Solo sigue el {permanencia:.1%} de los clientes del mes anterior: el archivo puede estar incompleto")
-    return permanencia
+def controlar_clientes(datos, anterior):
+    """Compara los clientes con los del mes anterior. Frena si el archivo parece incompleto."""
+    sigue = anterior["numero_de_cliente"].isin(datos["numero_de_cliente"])
+    actividad = anterior[VARIABLE_DE_ACTIVIDAD]
+    activos = actividad >= actividad.median() if actividad.notna().any() else None
+    decil = pd.qcut(anterior["numero_de_cliente"], 10, labels=False)
+    no_siguen = (~sigue).sum()
+
+    resumen = {"permanencia": sigue.mean(),
+               "permanencia_activos": sigue[activos].mean() if activos is not None else None,
+               "concentracion": (~sigue).groupby(decil).sum().max() / no_siguen if no_siguen else 0.0}
+    if resumen["permanencia_activos"] is not None and resumen["permanencia_activos"] < PERMANENCIA_ACTIVOS_MINIMA:
+        raise ErrorDeValidacion(f"Solo sigue el {resumen['permanencia_activos']:.2%} de los clientes activos: "
+                                "el archivo puede estar incompleto")
+    if resumen["concentracion"] > CONCENTRACION_MAXIMA:
+        raise ErrorDeValidacion(f"El {resumen['concentracion']:.0%} de los que no siguen está en un mismo rango "
+                                "de números de cliente: el archivo puede estar incompleto")
+    resumen["aviso"] = resumen["permanencia"] < PERMANENCIA_QUE_AVISA
+    return resumen
 
 
-def medir_calidad(con, variables):
-    """Proporción de ceros (entre los que tienen dato) y de nulos de cada variable."""
-    medidas = ", ".join(
-        f'avg(CASE WHEN "{v}" = 0 THEN 1 WHEN "{v}" IS NOT NULL THEN 0 END) AS "{v}__ceros", '
-        f'avg(CASE WHEN "{v}" IS NULL THEN 1 ELSE 0 END) AS "{v}__nulos"' for v in variables)
-    fila = con.execute(f"SELECT {medidas} FROM mes").df().iloc[0]
+def medir_calidad(datos, variables):
+    """Por variable: proporción de ceros (entre los que tienen dato), de nulos, y clientes con valor."""
+    valores = datos[variables]
+    con_dato = valores.notna().sum()
     return pd.DataFrame({"variable": variables,
-                         "ceros": [fila[f"{v}__ceros"] for v in variables],
-                         "nulos": [fila[f"{v}__nulos"] for v in variables]})
+                         "ceros": ((valores == 0).sum() / con_dato.replace(0, np.nan)).to_numpy(),
+                         "nulos": valores.isna().mean().to_numpy(),
+                         "con_valor": (valores.notna() & (valores != 0)).sum().to_numpy()})
+
+
+def asignar_grupos(valores, bordes):
+    """0 = nulo, 1 = cero, 2 en adelante = grupos de los demás valores."""
+    grupos = 2 + np.searchsorted(bordes, valores, side="right")
+    grupos = np.where(valores == 0, 1, grupos)
+    return np.where(np.isnan(valores), 0, grupos)
+
+
+def calcular_psi(referencia, actual):
+    """Cuánto cambió la distribución. Los bordes de los grupos salen del mes de referencia."""
+    distintos = referencia[~np.isnan(referencia) & (referencia != 0)]
+    bordes = (np.unique(np.quantile(distintos, np.linspace(0, 1, GRUPOS_PSI + 1)[1:-1]))
+              if len(distintos) else np.array([]))
+    cantidad = len(bordes) + 3
+    p_ref = np.bincount(asignar_grupos(referencia, bordes), minlength=cantidad) / len(referencia)
+    p_act = np.bincount(asignar_grupos(actual, bordes), minlength=cantidad) / len(actual)
+    p_ref, p_act = np.maximum(p_ref, MINIMO_PSI), np.maximum(p_act, MINIMO_PSI)
+    return float(np.sum((p_act - p_ref) * np.log(p_act / p_ref)))
 
 
 def leer_calidad_previa(mes, carpeta_calidad):
-    """Medidas de los últimos meses anteriores a `mes`, o None si son muy pocos."""
+    """Medidas de los últimos meses anteriores a `mes`, del más viejo al más nuevo."""
     rutas = sorted(r for r in carpeta_calidad.glob("*.csv") if int(r.stem) < mes)[-MESES_COMPARADOS:]
-    if len(rutas) < MESES_MINIMOS:
+    if not rutas:
         return None
-    return pd.concat([pd.read_csv(r) for r in rutas])
+    return pd.concat([pd.read_csv(r).assign(foto_mes=int(r.stem)) for r in rutas])
 
 
-def comparar_con_historia(calidad, previa):
-    """Agrega lo normal de cada variable (la mediana) y qué se hace: nada, avisar o anular."""
-    if previa is None:
-        return calidad.assign(ceros_normal=None, nulos_normal=None, accion="sin historia")
+def leer_parquet(con, ruta, columnas="*"):
+    return con.execute(f"SELECT {columnas} FROM read_parquet('{ruta.as_posix()}')").df()
 
-    normal = previa.groupby("variable")[["ceros", "nulos"]].median().add_suffix("_normal")
-    comparada = calidad.merge(normal.reset_index(), on="variable", how="left")
 
-    anular = (comparada["ceros"] == 1) & (comparada["ceros_normal"] < CEROS_NORMALES_MAXIMOS)
-    cambio = ((comparada["ceros"] - comparada["ceros_normal"]).abs() > CAMBIO_QUE_AVISA) | (
-        (comparada["nulos"] - comparada["nulos_normal"]).abs() > CAMBIO_QUE_AVISA)
+def medir_psi(con, datos, variables, previa, carpeta_historia):
+    """PSI de cada variable contra el último mes en que no fue anulada. NaN si no hay ninguno."""
+    validos = previa[previa["accion"] != "anular"] if previa is not None else pd.DataFrame(columns=["variable"])
+    referencia = validos.groupby("variable")["foto_mes"].max()
+    leidos = {}
+    psi = {}
+    for v in variables:
+        if v not in referencia:
+            psi[v] = np.nan
+            continue
+        mes_ref = int(referencia[v])
+        if mes_ref not in leidos:
+            leidos[mes_ref] = leer_parquet(con, carpeta_historia / f"{mes_ref}.parquet")
+        psi[v] = calcular_psi(leidos[mes_ref][v].to_numpy(np.float64), datos[v].to_numpy(np.float64))
+    return pd.Series(psi, name="psi")
 
-    accion = pd.Series("nada", index=comparada.index).mask(cambio, "avisar").mask(anular, "anular")
-    return comparada.assign(accion=accion)
+
+def decidir(calidad, previa):
+    """Agrega lo normal de cada variable y qué se hace: nada, avisar o anular."""
+    if previa is None or previa["foto_mes"].nunique() < MESES_MINIMOS:
+        return calidad.assign(con_valor_normal=np.nan, psi_maximo_normal=np.nan, accion="sin historia")
+
+    normal = previa.groupby("variable").agg(con_valor_normal=("con_valor", "median"))
+    no_anuladas = previa[previa["accion"] != "anular"]
+    psi_normal = no_anuladas.groupby("variable")["psi"].agg(["max", "count"])
+    normal["psi_maximo_normal"] = psi_normal["max"].where(psi_normal["count"] >= MESES_MINIMOS)
+    decidida = calidad.merge(normal.reset_index(), on="variable", how="left")
+
+    anular = (decidida["ceros"] == 1) & (decidida["con_valor_normal"] >= CLIENTES_CON_VALOR_MINIMO)
+    limite = np.maximum(PSI_QUE_AVISA, VECES_EL_MAXIMO_NORMAL * decidida["psi_maximo_normal"])
+    avisar = decidida["psi"] > limite      # si no hay máximo normal, la comparación da falso
+
+    accion = pd.Series("nada", index=decidida.index).mask(avisar, "avisar").mask(anular, "anular")
+    return decidida.assign(accion=accion)
 
 
 def guardar(escribir, destino):
@@ -121,6 +182,7 @@ def guardar(escribir, destino):
 
 
 def guardar_historia(con, variables, anuladas, destino):
+    """Escribe el mes validado, con las variables anuladas en NULL."""
     valores = ", ".join(
         f'CAST(NULL AS DOUBLE) AS "{v}"' if v in anuladas else f'"{v}"' for v in variables)
     consulta = f"SELECT {', '.join(CLAVE)}, {valores} FROM mes ORDER BY numero_de_cliente"
@@ -135,21 +197,27 @@ def validar(mes, carpeta_crudo=CARPETA_CRUDO, carpeta_historia=CARPETA_HISTORIA,
 
     variables = leer_esquema(ruta_esquema)
     with duckdb.connect() as con:
-        columnas = con.read_parquet(str(ruta_crudo)).columns
-        sobran = controlar_columnas(columnas, variables)
+        sobran = controlar_columnas(con.read_parquet(str(ruta_crudo)).columns, variables)
         convertir_a_numeros(con, ruta_crudo, variables)
-        permanencia = controlar_permanencia(con, mes, carpeta_historia)
+        datos = con.execute("SELECT * FROM mes").df()
 
-        calidad = medir_calidad(con, variables)
-        comparada = comparar_con_historia(calidad, leer_calidad_previa(mes, carpeta_calidad))
-        anuladas = comparada.loc[comparada["accion"] == "anular", "variable"].tolist()
+        ruta_anterior = carpeta_historia / f"{mes_anterior(mes)}.parquet"
+        clientes = None
+        if ruta_anterior.exists():
+            anterior = leer_parquet(con, ruta_anterior, f"numero_de_cliente, {VARIABLE_DE_ACTIVIDAD}")
+            clientes = controlar_clientes(datos, anterior)
+
+        previa = leer_calidad_previa(mes, carpeta_calidad)
+        calidad = medir_calidad(datos, variables)
+        calidad["psi"] = medir_psi(con, datos, variables, previa, carpeta_historia).to_numpy()
+        decidida = decidir(calidad, previa)
+        anuladas = decidida.loc[decidida["accion"] == "anular", "variable"].tolist()
 
         guardar_historia(con, variables, anuladas, carpeta_historia / f"{mes}.parquet")
-        guardar(lambda ruta: comparada.to_csv(ruta, index=False), carpeta_calidad / f"{mes}.csv")
+        guardar(lambda ruta: decidida.to_csv(ruta, index=False), carpeta_calidad / f"{mes}.csv")
 
-    return {"foto_mes": mes, "columnas_que_sobran": sobran, "permanencia": permanencia,
-            "anuladas": anuladas,
-            "avisos": comparada.loc[comparada["accion"] == "avisar", "variable"].tolist()}
+    return {"foto_mes": mes, "columnas_que_sobran": sobran, "clientes": clientes, "anuladas": anuladas,
+            "avisos": decidida.loc[decidida["accion"] == "avisar", "variable"].tolist()}
 
 
 if __name__ == "__main__":
