@@ -26,8 +26,6 @@ CONFIG = Path("config.yaml")
 CARPETA_MODELOS = Path("modelos")
 REGISTRO = CARPETA_MODELOS / "registro.csv"
 CLAVE = ["numero_de_cliente", "foto_mes"]
-CLASES_POSITIVAS = ["BAJA+1", "BAJA+2", "BAJA+3"]
-
 
 class ErrorDeEntrenamiento(Exception):
     pass
@@ -52,23 +50,24 @@ def leer_hiperparametros(ruta):
     """Parámetros de LightGBM, pesos por clase, árboles y número de prueba de la mejor prueba de la búsqueda."""
     mejor = json.loads(Path(ruta).read_text(encoding="utf-8"))
     buscados = dict(mejor["params"])
-    pesos = {"BAJA+1": buscados.pop("peso_baja1"), "BAJA+3": buscados.pop("peso_baja3")}
+    # peso_baja1 -> BAJA+1: las clases que la búsqueda trató como positivas con un peso propio
+    pesos = {"BAJA+" + k.removeprefix("peso_baja"): buscados.pop(k) for k in list(buscados) if k.startswith("peso_")}
     # Los fijos de la búsqueda (max_bin, bagging_freq...), salvo la métrica y la semilla
     fijos = {k: v for k, v in mejor["fijos"].items() if k not in ("metric", "seed")}
     return {**fijos, **buscados}, pesos, mejor["arboles"], mejor["prueba"]
 
 
 def pesos_por_clase(clase, pesos):
-    """BAJA+2 y CONTINUA pesan 1; BAJA+1 y BAJA+3, lo que eligió la búsqueda."""
+    """BAJA+2 y CONTINUA pesan 1. Las demás clases pesan lo que eligió la búsqueda."""
     return np.select([clase == c for c in pesos], list(pesos.values()), 1.0)
 
 
-def armar_datos(meses, muestra_continua, semilla):
+def armar_datos(meses, columna_clase, muestra_continua, semilla):
     """Features y clase de los meses pedidos, con todas las bajas y una muestra de los CONTINUA."""
     features = calcular_features(meses)
     with duckdb.connect() as con:
         clases = con.execute(f"""
-            SELECT numero_de_cliente, foto_mes, clase_extendida
+            SELECT numero_de_cliente, foto_mes, {columna_clase} AS clase
             FROM read_parquet('{CLASES.as_posix()}')
             WHERE foto_mes IN ({", ".join(str(m) for m in meses)})
         """).df()
@@ -77,14 +76,14 @@ def armar_datos(meses, muestra_continua, semilla):
     faltan = sorted(set(meses) - set(datos["foto_mes"].unique()))
     if faltan:
         raise ErrorDeEntrenamiento(f"No hay datos de {faltan}")
-    sin_clase = datos["clase_extendida"].isna()
+    sin_clase = datos["clase"].isna()
     if sin_clase.any():
         raise ErrorDeEntrenamiento(
             f"{sin_clase.sum()} clientes sin clase en {sorted(datos.loc[sin_clase, 'foto_mes'].unique())}: "
             "faltan procesar los meses posteriores")
 
     sorteo = np.random.default_rng(semilla).random(len(datos))
-    return datos[(datos["clase_extendida"] != "CONTINUA") | (sorteo < muestra_continua)]
+    return datos[(datos["clase"] != "CONTINUA") | (sorteo < muestra_continua)]
 
 
 def anotar_en_registro(fila):
@@ -104,10 +103,10 @@ def entrenar(mes, nombre, config=None):
 
     inicio = time.time()
     # La muestra usa siempre la primera semilla, como la búsqueda: cambia solo el azar de LightGBM
-    datos = armar_datos(meses, ajustes["muestra_continua"], SEMILLAS[0])
-    columnas = [c for c in datos.columns if c not in CLAVE + ["clase_extendida"]]
-    clase = datos["clase_extendida"].to_numpy()
-    dtrain = lgb.Dataset(datos[columnas], label=np.isin(clase, CLASES_POSITIVAS).astype(int),
+    datos = armar_datos(meses, ajustes["clase"], ajustes["muestra_continua"], SEMILLAS[0])
+    columnas = [c for c in datos.columns if c not in CLAVE + ["clase"]]
+    clase = datos["clase"].to_numpy()
+    dtrain = lgb.Dataset(datos[columnas], label=np.isin(clase, ["BAJA+2", *pesos]).astype(int),
                          weight=pesos_por_clase(clase, pesos))
 
     carpeta = CARPETA_MODELOS / nombre / str(mes)
