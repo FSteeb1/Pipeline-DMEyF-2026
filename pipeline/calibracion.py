@@ -5,6 +5,7 @@ Tres métodos, para comparar cuál funciona mejor:
 - grupos: los clientes ordenados por score, en grupos de igual tamaño; cada grupo recibe su tasa de BAJA+2.
 - isotonica: regresión isotónica (a mayor score, mayor o igual probabilidad).
 - platt: regresión logística sobre el log-odds del score.
+En producción solo se usa platt_nivel_largo, pero los tres métodos quedan para el backtest (experimentos/backtest.py).
 """
 import numpy as np
 from sklearn.isotonic import IsotonicRegression
@@ -43,3 +44,18 @@ def calibrar(score, es_baja2, clientes_por_grupo):
     return {"grupos": por_grupos(score, es_baja2, clientes_por_grupo),
             "isotonica": isotonica(score, es_baja2),
             "platt": platt(score, es_baja2)}
+
+def corregir_nivel(probabilidad, tasa_de_calibracion, tasa_objetivo):
+    """Corre la probabilidad en escala log-odds para que su tasa base pase de una a otra."""
+    corrida = log_odds(probabilidad) + log_odds(tasa_objetivo) - log_odds(tasa_de_calibracion)
+    return 1 / (1 + np.exp(-corrida))
+
+
+def platt_nivel_largo(score, es_baja2, tasa_larga):
+    """Platt ajustado en el mes conocido, corregido para que la tasa de BAJA+2 sea `tasa_larga`.
+
+    La tasa de un solo mes salta mucho y no anticipa la del siguiente; la forma de la curva sí se aprovecha.
+    """
+    traducir = platt(score, np.asarray(es_baja2, dtype=float))
+    tasa_del_mes = float(np.mean(es_baja2))
+    return lambda nuevo: corregir_nivel(traducir(nuevo), tasa_del_mes, tasa_larga)
