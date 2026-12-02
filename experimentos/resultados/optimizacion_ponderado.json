@@ -1,0 +1,31 @@
+{
+  "auc_validacion": 0.9167207510812392,
+  "params": {
+    "num_leaves": 36,
+    "learning_rate": 0.014383930290080357,
+    "min_data_in_leaf": 245,
+    "feature_fraction": 0.8635285843567055,
+    "bagging_fraction": 0.7736063436518711,
+    "peso_baja1": 0.31117044396165383,
+    "peso_baja3": 0.947078161940014
+  },
+  "arboles": 750,
+  "prueba": 98,
+  "pruebas_terminadas": 200,
+  "meses_entrena": [
+    201903,
+    201904,
+    201905
+  ],
+  "mes_valida": 201908,
+  "muestra_continua": 0.1,
+  "fijos": {
+    "objective": "binary",
+    "metric": "auc",
+    "bagging_freq": 1,
+    "max_bin": 31,
+    "feature_pre_filter": false,
+    "verbose": -1,
+    "seed": 130399
+  }
+}
