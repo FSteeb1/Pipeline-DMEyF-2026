@@ -1,0 +1,14 @@
+modelos:
+  ponderado:
+    # Mejor prueba de la búsqueda (experimentos/optimizar.py): hiperparámetros, pesos de
+    # BAJA+1 y BAJA+3, cantidad de árboles y fijos (max_bin, bagging_freq)
+    hiperparametros: experimentos/resultados/optimizacion_ponderado.json
+    # Para predecir el mes m entrena con m-5 a m-3: m-3 es el último con BAJA+3 conocido
+    meses_atras_desde: 5
+    meses_atras_hasta: 3
+    # Todas las bajas y esta proporción de los CONTINUA, como en la búsqueda
+    muestra_continua: 0.10
+    # Cuántas semillas de pipeline/semillas.py; se promedian las probabilidades
+    semillas: 1
+    # 0 usa todas las vCPU. Pendiente de medir (4, 7 u 8)
+    hilos: 0
