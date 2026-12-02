@@ -3,6 +3,7 @@ modelos:
     # Mejor prueba de la búsqueda (experimentos/optimizar.py): hiperparámetros, pesos de
     # BAJA+1 y BAJA+3, cantidad de árboles y fijos (max_bin, bagging_freq)
     hiperparametros: experimentos/resultados/optimizacion_ponderado.json
+    clase: clase_extendida
     # Para predecir el mes m entrena con m-5 a m-3: m-3 es el último con BAJA+3 conocido
     meses_atras_desde: 5
     meses_atras_hasta: 3
