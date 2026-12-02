@@ -1,8 +1,11 @@
-"""Búsqueda de hiperparámetros del modelo ponderado con Optuna. Parte del entrenamiento offline, no de la producción.
+"""Búsqueda de hiperparámetros de un modelo con Optuna.
 
-Modelo ponderado: BAJA+2 es positivo con peso 1, y BAJA+1 y BAJA+3 son positivos con un peso que también se busca.
+Modelos (--modelo):
+- ponderado: BAJA+2 positivo con peso 1; BAJA+1 y BAJA+3 positivos con un peso que también se busca.
+- sin_baja3: BAJA+2 positivo con peso 1; BAJA+1 positivo con un peso que se busca; BAJA+3 cuenta como CONTINUA.
 Entrena con 201903 a 201905 y elige por el AUC de 201908 contra BAJA+2. No entrena con junio porque saber
-si un cliente de junio es BAJA+3 requiere mirar septiembre, posterior al mes de validación.
+si un cliente de junio es BAJA+3 requiere mirar septiembre, posterior al mes de validación. El modelo sin BAJA+3
+usa los mismos meses, así la comparación entre los dos aísla el efecto de BAJA+3.
 Para ir más rápido entrena con todas las bajas y una muestra de los CONTINUA.
 Si se corta, al volver a correrlo sigue desde la última prueba terminada.
 """
@@ -16,6 +19,7 @@ import lightgbm as lgb
 import numpy as np
 import optuna
 
+from pipeline.entrenamiento import pesos_por_clase
 from pipeline.features import calcular_features
 from pipeline.ganancia import ganancia_suavizada
 from pipeline.semillas import SEMILLAS
@@ -25,13 +29,22 @@ MESES_ENTRENA = [201903, 201904, 201905]
 MES_VALIDA = 201908
 MUESTRA_CONTINUA = 0.10
 BASE_OPTUNA = Path("datos/optuna.db")
-RESULTADO = Path("experimentos/resultados/optimizacion_ponderado.json")      # la mejor prueba
-PRUEBAS = Path("experimentos/resultados/optimizacion_ponderado_pruebas.csv")  # todas las pruebas
+CARPETA_RESULTADOS = Path("experimentos/resultados")
 FIJOS = {"objective": "binary", "metric": "auc", "bagging_freq": 1, "max_bin": 31,
          "feature_pre_filter": False, "verbose": -1, "seed": SEMILLAS[0]}
+# Para cada modelo: con qué columna de clase entrena y a qué clases, además de BAJA+2, se les busca un peso
+MODELOS = {
+    "ponderado": {"clase": "clase_extendida", "con_peso": ["BAJA+1", "BAJA+3"]},
+    "sin_baja3": {"clase": "clase_ternaria", "con_peso": ["BAJA+1"]},
+}
 
 
-def armar_datos():
+def nombre_del_peso(clase):
+    """BAJA+1 -> peso_baja1"""
+    return "peso_" + clase.lower().replace("+", "")
+
+
+def armar_datos(columna_clase):
     """Features y clase de los meses de entrenamiento y validación."""
     features = calcular_features(MESES_ENTRENA + [MES_VALIDA])
     clases = duckdb.sql(f"SELECT * FROM read_parquet('{CLASES.as_posix()}')").df()
@@ -40,26 +53,28 @@ def armar_datos():
 
     entrena = datos[datos["foto_mes"].isin(MESES_ENTRENA)]
     sorteo = np.random.default_rng(SEMILLAS[0]).random(len(entrena))
-    entrena = entrena[(entrena["clase_extendida"] != "CONTINUA") | (sorteo < MUESTRA_CONTINUA)]
+    entrena = entrena[(entrena[columna_clase] != "CONTINUA") | (sorteo < MUESTRA_CONTINUA)]
     valida = datos[datos["foto_mes"] == MES_VALIDA]
     return entrena, valida, columnas
 
 
-def pesos(clase, peso_baja1, peso_baja3):
-    return np.select([clase == "BAJA+1", clase == "BAJA+3"], [peso_baja1, peso_baja3], 1.0)
-
-
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--modelo", choices=list(MODELOS), default="ponderado")
     parser.add_argument("--trials", type=int, default=200, help="total de pruebas, contando las ya hechas")
-    total = parser.parse_args().trials
+    argumentos = parser.parse_args()
+    nombre, total = argumentos.modelo, argumentos.trials
+    columna_clase, con_peso = MODELOS[nombre]["clase"], MODELOS[nombre]["con_peso"]
+    resultado = CARPETA_RESULTADOS / f"optimizacion_{nombre}.json"          # la mejor prueba
+    pruebas = CARPETA_RESULTADOS / f"optimizacion_{nombre}_pruebas.csv"     # todas las pruebas
 
     inicio = time.time()
-    entrena, valida, columnas = armar_datos()
-    print(f"Datos en {time.time() - inicio:.0f} s: {len(entrena)} filas para entrenar, "
+    entrena, valida, columnas = armar_datos(columna_clase)
+    print(f"Modelo {nombre}. Datos en {time.time() - inicio:.0f} s: {len(entrena)} filas para entrenar, "
           f"{len(valida)} para validar, {len(columnas)} features", flush=True)
 
-    positivo = entrena["clase_extendida"].isin(["BAJA+1", "BAJA+2", "BAJA+3"]).astype(int)
+    clase = entrena[columna_clase].to_numpy()
+    positivo = np.isin(clase, ["BAJA+2"] + con_peso).astype(int)
     dtrain = lgb.Dataset(entrena[columnas], label=positivo, free_raw_data=False)
     dvalid = lgb.Dataset(valida[columnas], label=(valida["clase_ternaria"] == "BAJA+2").astype(int),
                          reference=dtrain)
@@ -72,9 +87,8 @@ def main():
                   "min_data_in_leaf": trial.suggest_int("min_data_in_leaf", 10, 3000, log=True),
                   "feature_fraction": trial.suggest_float("feature_fraction", 0.1, 1.0),
                   "bagging_fraction": trial.suggest_float("bagging_fraction", 0.2, 1.0)}
-        dtrain.set_weight(pesos(entrena["clase_extendida"].to_numpy(),
-                                trial.suggest_float("peso_baja1", 0.0, 1.0),
-                                trial.suggest_float("peso_baja3", 0.0, 1.0)))
+        pesos = {c: trial.suggest_float(nombre_del_peso(c), 0.0, 1.0) for c in con_peso}
+        dtrain.set_weight(pesos_por_clase(clase, pesos))
         comienzo = time.time()
         modelo = lgb.train(params, dtrain, num_boost_round=5000, valid_sets=[dvalid],
                            callbacks=[lgb.early_stopping(int(50 + 5 / params["learning_rate"]), verbose=False)])
@@ -88,7 +102,7 @@ def main():
         return modelo.best_score["valid_0"]["auc"]
 
     BASE_OPTUNA.parent.mkdir(parents=True, exist_ok=True)
-    estudio = optuna.create_study(direction="maximize", study_name="ponderado",
+    estudio = optuna.create_study(direction="maximize", study_name=nombre,
                                   storage=f"sqlite:///{BASE_OPTUNA.as_posix()}", load_if_exists=True,
                                   sampler=optuna.samplers.TPESampler(seed=SEMILLAS[0]))
     hechas = len([t for t in estudio.trials if t.state == optuna.trial.TrialState.COMPLETE])
@@ -99,13 +113,14 @@ def main():
 
     def guardar_resultado(estudio, trial):
         mejor = estudio.best_trial
-        RESULTADO.parent.mkdir(parents=True, exist_ok=True)
-        RESULTADO.write_text(json.dumps({
+        resultado.parent.mkdir(parents=True, exist_ok=True)
+        resultado.write_text(json.dumps({
+            "modelo": nombre, "clase": columna_clase,
             "auc_validacion": mejor.value, "params": mejor.params, "arboles": mejor.user_attrs["arboles"],
             "prueba": mejor.number, "pruebas_terminadas": len(estudio.trials),
             "meses_entrena": MESES_ENTRENA, "mes_valida": MES_VALIDA, "muestra_continua": MUESTRA_CONTINUA,
             "fijos": FIJOS}, indent=2))
-        estudio.trials_dataframe().to_csv(PRUEBAS, index=False)
+        estudio.trials_dataframe().to_csv(pruebas, index=False)
         ganancia = trial.user_attrs.get("ganancia")
         texto = f", ganancia {ganancia / 1e6:.1f} M con {trial.user_attrs['envios']} envíos" if ganancia else ""
         print(f"Prueba {trial.number}: AUC {trial.value:.5f}{texto}, {trial.user_attrs.get('segundos')} s. "
