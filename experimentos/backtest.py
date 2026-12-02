@@ -16,22 +16,21 @@ pero no escribe en output/ ni en datos/. Guarda experimentos/resultados/backtest
 """
 from pathlib import Path
 
-import duckdb
 import numpy as np
 import pandas as pd
 
-from pipeline.calibracion import calibrar, log_odds
+from pipeline.calibracion import calibrar, corregir_nivel
+from pipeline.scoring import aplicar, cargar_modelos, leer_clase, tasa_promedio
 from pipeline.entrenamiento import entrenar, leer_config, mes_de_periodo
 from pipeline.features import calcular_features, periodo
 from pipeline.ganancia import COSTO_ESTIMULO, GANANCIA_ACIERTO, ganancia_suavizada
-from pipeline.scoring import aplicar, cargar_modelos, leer_clase
-from pipeline.target import CLASES
 
 MESES_PRUEBA = [201908, 201909, 201910]
 MESES_ATRAS_EXTRA = [6, 7]   # meses conocidos anteriores a la ventana de entrenamiento (m-5 a m-3)
 MODELO = "ponderado"
 UMBRAL = 0.025
 PROPORCION = 0.025
+CLIENTES_POR_GRUPO = 2000
 RESULTADO = Path("experimentos/resultados/backtest_2019.csv")
 
 
@@ -45,22 +44,6 @@ def con_clase(modelos, features, mes):
     return tabla.assign(baja2=tabla["clase_ternaria"] == "BAJA+2")
 
 
-def tasa_promedio(hasta):
-    """Tasa de BAJA+2 de todos los meses con clase conocida hasta `hasta` inclusive."""
-    with duckdb.connect() as con:
-        return con.execute(f"""
-            SELECT avg(CASE WHEN clase_ternaria = 'BAJA+2' THEN 1.0 ELSE 0.0 END)
-            FROM read_parquet('{CLASES.as_posix()}')
-            WHERE foto_mes <= {hasta} AND clase_ternaria IS NOT NULL
-        """).fetchone()[0]
-
-
-def corregir_nivel(probabilidad, tasa_de_calibracion, tasa_objetivo):
-    """Corre la probabilidad en escala log-odds para que su tasa base pase de una a otra."""
-    corrida = log_odds(probabilidad) + log_odds(tasa_objetivo) - log_odds(tasa_de_calibracion)
-    return 1 / (1 + np.exp(-corrida))
-
-
 def ganancia(tabla, envios):
     """Ganancia real de enviar a los `envios` clientes de mayor score."""
     elegidos = tabla.sort_values(["score", "numero_de_cliente"], ascending=[False, True]).head(envios)
@@ -69,7 +52,7 @@ def ganancia(tabla, envios):
 
 
 def probar_mes(mes, config):
-    clientes_por_grupo = config["calibracion"]["clientes_por_grupo"]
+    clientes_por_grupo = CLIENTES_POR_GRUPO
     entrenar(mes, MODELO, config)
     modelos = cargar_modelos(mes, MODELO)
     conocidos = [atras(mes, 2)] + [atras(mes, meses) for meses in MESES_ATRAS_EXTRA]
