@@ -13,41 +13,23 @@ modelos:
     # 0 usa todas las vCPU. Pendiente de medir (4, 7 u 8)
     hilos: 0
 
-calibracion:
-  # Método que va a la columna probabilidad de la salida: grupos, isotonica o platt
-  metodo_salida: platt
-  # Tamaño de cada grupo del método por grupos
-  clientes_por_grupo: 2000
-
 # Cada estrategia combina un modelo y una regla que decide cuántos envíos hacer
 # (siempre a los de mayor score):
-#   umbral: probabilidad calibrada con el método indicado mayor o igual al valor
-#   optimo_mes_conocido: la proporción que maximizó la ganancia en m-2
 #   proporcion: esa proporción de los clientes del mes
 #   cantidad: los N de mayor score
+# Las dos usan el mismo corte, así la diferencia entre ellas mide solo el modelo.
+# El corte 2,5% ganó el backtest de 2019 (experimentos/backtest.py).
 estrategias:
-  ponderado_umbral_platt:
-    modelo: ponderado
-    regla: umbral
-    valor: 0.025
-    calibracion: platt
-  ponderado_umbral_isotonica:
-    modelo: ponderado
-    regla: umbral
-    valor: 0.025
-    calibracion: isotonica
-  ponderado_umbral_grupos:
-    modelo: ponderado
-    regla: umbral
-    valor: 0.025
-    calibracion: grupos
-  ponderado_optimo_mes_conocido:
-    modelo: ponderado
-    regla: optimo_mes_conocido
   ponderado_proporcion:
     modelo: ponderado
     regla: proporcion
     valor: 0.025
+  # sin_baja3_proporcion: se agrega cuando termine la búsqueda del modelo sin BAJA+3
 
-# Provisoria, hasta el backtest en 201908-201910
-campeona: ponderado_umbral_platt
+campeona: ponderado_proporcion
+
+# Una retadora pasa a candidata si gana en al menos `meses_ganados` de los últimos
+# `meses_mirados` meses medidos y también en el acumulado de esos meses.
+cambio_de_campeona:
+  meses_mirados: 4
+  meses_ganados: 3
