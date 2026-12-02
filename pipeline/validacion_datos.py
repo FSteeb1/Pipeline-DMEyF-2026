@@ -139,7 +139,9 @@ def leer_parquet(con, ruta, columnas="*"):
 
 def medir_psi(con, datos, variables, previa, carpeta_historia):
     """PSI de cada variable contra el último mes en que no fue anulada. NaN si no hay ninguno."""
-    validos = previa[previa["accion"] != "anular"] if previa is not None else pd.DataFrame(columns=["variable"])
+    if previa is None:
+        return pd.Series(np.nan, index=variables, name="psi")
+    validos = previa[previa["accion"] != "anular"]
     referencia = validos.groupby("variable")["foto_mes"].max()
     leidos = {}
     psi = {}
