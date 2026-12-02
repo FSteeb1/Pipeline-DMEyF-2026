@@ -34,8 +34,8 @@ def isotonica(score, es_baja2):
 
 
 def platt(score, es_baja2):
-    modelo = LogisticRegression(penalty=None).fit(log_odds(score).reshape(-1, 1), es_baja2)
-    return lambda nuevo: modelo.predict_proba(log_odds(nuevo).reshape(-1, 1))[:, 1]
+    # Sin regularización
+    modelo = LogisticRegression(C=np.inf).fit(log_odds(score).reshape(-1, 1), es_baja2)    return lambda nuevo: modelo.predict_proba(log_odds(nuevo).reshape(-1, 1))[:, 1]
 
 
 def calibrar(score, es_baja2, clientes_por_grupo):
