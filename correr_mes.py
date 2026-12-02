@@ -66,10 +66,11 @@ def correr_mes(ruta_csv):
     features = reloj.medir("features", calcular_features, [mes, mes_conocido(mes)])
 
     tablas = {}
+    predicciones = {}
     for modelo in sorted({e["modelo"] for e in config["estrategias"].values()}):
         reloj.medir(f"entrenamiento_{modelo}", entrenar, mes, modelo, config)
-        tablas[modelo] = reloj.medir(f"scoring_{modelo}", puntuar, mes, modelo, features,
-                                     config["calibracion"]["clientes_por_grupo"])
+        predicciones[modelo] = reloj.medir(f"scoring_{modelo}", puntuar, mes, modelo, features)
+    decisiones = reloj.medir("decision", decidir, mes, predicciones, config)
     decisiones = reloj.medir("decision", decidir, mes, tablas, config)
     # Cuando llega m se conocen las bajas de m-2: su desempeño real
     medidas = reloj.medir("desempeno", medir, mes_conocido(mes))
