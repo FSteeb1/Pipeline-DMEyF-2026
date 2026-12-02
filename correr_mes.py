@@ -1,0 +1,91 @@
+"""Procesa un mes de punta a punta: python correr_mes.py input/<yyyymm>.csv
+
+Etapas: ingesta, validación de datos, clases, features, entrenamiento y scoring de cada modelo,
+decisión de envíos y métricas. Mide el tiempo de cada etapa. Si todas terminan, anota el mes en
+datos/meses_procesados.csv; si una falla, frena y el mes se puede volver a correr.
+"""
+import csv
+import sys
+import time
+from datetime import datetime
+
+from pipeline.decision import decidir
+from pipeline.entrenamiento import entrenar, leer_config
+from pipeline.features import calcular_features
+from pipeline.ingesta import MESES_PROCESADOS, ingestar
+from pipeline.reporte import agregar_metricas
+from pipeline.scoring import puntuar
+from pipeline.target import calcular_clases
+from pipeline.validacion_datos import validar
+
+LIMITE_SEGUNDOS = 15 * 60
+
+
+class Cronometro:
+    """Corre cada etapa, mide cuánto tarda y, si falla, dice en cuál fue."""
+
+    def __init__(self):
+        self.inicio = time.time()
+        self.etapas = {}
+
+    def medir(self, etapa, funcion, *args):
+        print(f"[{etapa}] empieza", flush=True)
+        comienzo = time.time()
+        try:
+            resultado = funcion(*args)
+        except Exception:
+            print(f"[{etapa}] falló: el mes no queda procesado", flush=True)
+            raise
+        self.etapas[etapa] = round(time.time() - comienzo)
+        print(f"[{etapa}] {self.etapas[etapa]} s", flush=True)
+        return resultado
+
+    def total(self):
+        return round(time.time() - self.inicio)
+
+
+def anotar_procesado(mes, sha256, segundos):
+    nuevo = not MESES_PROCESADOS.exists()
+    with open(MESES_PROCESADOS, "a", newline="", encoding="utf-8") as archivo:
+        escritor = csv.writer(archivo)
+        if nuevo:
+            escritor.writerow(["foto_mes", "sha256", "fecha", "segundos"])
+        escritor.writerow([mes, sha256, datetime.now().isoformat(timespec="seconds"), segundos])
+
+
+def correr_mes(ruta_csv):
+    config = leer_config()
+    reloj = Cronometro()
+
+    ingesta = reloj.medir("ingesta", ingestar, ruta_csv)
+    mes = ingesta["foto_mes"]
+    validacion = reloj.medir("validacion", validar, mes)
+    reloj.medir("clases", calcular_clases)
+    features = reloj.medir("features", calcular_features, [mes])
+
+    predicciones = {}
+    for modelo in sorted({e["modelo"] for e in config["estrategias"].values()}):
+        reloj.medir(f"entrenamiento_{modelo}", entrenar, mes, modelo, config)
+        predicciones[modelo] = reloj.medir(f"scoring_{modelo}", puntuar, mes, modelo, features)
+    decisiones = reloj.medir("decision", decidir, mes, predicciones, config)
+
+    total = reloj.total()
+    envios = decisiones.groupby("estrategia")["enviar"].sum()
+    agregar_metricas(mes, [(mes, None, f"segundos_{etapa}", s) for etapa, s in reloj.etapas.items()]
+                     + [(mes, None, "segundos_total", total),
+                        (mes, None, "clientes", ingesta["clientes"]),
+                        (mes, None, "variables_anuladas", len(validacion["anuladas"])),
+                        (mes, None, "variables_con_aviso", len(validacion["avisos"]))]
+                     + [(mes, estrategia, "envios", int(n)) for estrategia, n in envios.items()])
+    anotar_procesado(mes, ingesta["sha256"], total)
+
+    print(f"\n{mes} procesado en {total} s. Anuladas: {validacion['anuladas'] or 'ninguna'}. "
+          f"Avisos: {validacion['avisos'] or 'ninguno'}", flush=True)
+    if total > LIMITE_SEGUNDOS:
+        print(f"ATENCIÓN: pasó el límite de {LIMITE_SEGUNDOS // 60} minutos", flush=True)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit("Uso: python correr_mes.py input/<yyyymm>.csv")
+    correr_mes(sys.argv[1])
