@@ -1,13 +1,10 @@
 """A qué clientes se les envía el estímulo.
 
 Cada estrategia de config.yaml combina un modelo y una regla que decide cuántos envíos hacer:
-- cantidad: los N clientes con mayor score.
 - proporcion: esa proporción de los clientes del mes.
-- umbral: los clientes cuya probabilidad calibrada (con el método que indique) es al menos el valor.
-- optimo_mes_conocido: la proporción de envíos que maximizó la ganancia en el mes conocido (m-2).
-Siempre se envía a los de mayor score (las reglas solo deciden cuántos).
-La campeona define la columna enviar de output/churn_<mes>.csv; la columna probabilidad usa el método
-de calibración de config.yaml. Todas las estrategias se guardan en datos/decisiones/<mes>.parquet para
+- cantidad: los N clientes con mayor score.
+Siempre se envía a los de mayor score. La campeona define output/churn_<mes>.csv, con la probabilidad
+calibrada de su modelo. Todas las estrategias se guardan en datos/decisiones/<mes>.parquet para
 compararlas cuando se conozcan las bajas.
 """
 from pathlib import Path
@@ -15,7 +12,6 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
-from pipeline.ganancia import ganancia_suavizada
 from pipeline.validacion_datos import guardar
 
 CARPETA_SALIDA = Path("output")
@@ -26,53 +22,46 @@ class ErrorDeDecision(Exception):
     pass
 
 
-def cantidad_de_envios(estrategia, del_mes, del_conocido):
-    regla, valor = estrategia["regla"], estrategia.get("valor")
+def cantidad_de_envios(estrategia, clientes):
+    regla, valor = estrategia["regla"], estrategia["valor"]
     if regla == "cantidad":
-        return min(int(valor), len(del_mes))
+        return min(int(valor), clientes)
     if regla == "proporcion":
-        return round(valor * len(del_mes))
-    if regla == "umbral":
-        return int((del_mes[f"probabilidad_{estrategia['calibracion']}"] >= valor).sum())
-    if regla == "optimo_mes_conocido":
-        _, envios = ganancia_suavizada(del_conocido["score"].to_numpy(),
-                                       (del_conocido["clase_ternaria"] == "BAJA+2").to_numpy())
-        return round(envios / len(del_conocido) * len(del_mes))
+        return round(valor * clientes)
     raise ErrorDeDecision(f"Regla desconocida: {regla}")
 
 
-def marcar_envios(del_mes, envios):
+def marcar_envios(predicciones, envios):
     """1 a los `envios` clientes con mayor score; a igual score, por número de cliente."""
-    orden = del_mes.sort_values(["score", "numero_de_cliente"], ascending=[False, True])
-    enviar = pd.Series(0, index=del_mes.index)
+    orden = predicciones.sort_values(["score", "numero_de_cliente"], ascending=[False, True])
+    enviar = pd.Series(0, index=predicciones.index)
     enviar.loc[orden.index[:envios]] = 1
     return enviar
 
 
-def decidir(mes, tablas_por_modelo, config):
-    """tablas_por_modelo: {modelo: (tabla del mes, tabla del mes conocido)}, como las devuelve puntuar."""
-    campeona = config["campeona"]
-    if campeona not in config["estrategias"]:
+def decidir(mes, predicciones_por_modelo, config):
+    """predicciones_por_modelo: {modelo: tabla del mes con numero_de_cliente, score y probabilidad}."""
+    estrategias, campeona = config["estrategias"], config["campeona"]
+    if campeona not in estrategias:
         raise ErrorDeDecision(f"La campeona {campeona} no está entre las estrategias")
 
     enviar = {}
-    for nombre, estrategia in config["estrategias"].items():
-        del_mes, del_conocido = tablas_por_modelo[estrategia["modelo"]]
-        enviar[nombre] = marcar_envios(del_mes, cantidad_de_envios(estrategia, del_mes, del_conocido))
+    for nombre, estrategia in estrategias.items():
+        predicciones = predicciones_por_modelo[estrategia["modelo"]]
+        enviar[nombre] = marcar_envios(predicciones, cantidad_de_envios(estrategia, len(predicciones)))
 
     decisiones = pd.concat(
-        [pd.DataFrame({"numero_de_cliente": tablas_por_modelo[config["estrategias"][nombre]["modelo"]][0]
-                       ["numero_de_cliente"], "estrategia": nombre, "enviar": marca})
+        [pd.DataFrame({"numero_de_cliente": predicciones_por_modelo[estrategias[nombre]["modelo"]]["numero_de_cliente"],
+                       "estrategia": nombre, "enviar": marca})
          for nombre, marca in enviar.items()], ignore_index=True)
     with duckdb.connect() as con:
         con.register("decisiones", decisiones)
         guardar(lambda ruta: con.execute(f"COPY decisiones TO '{ruta.as_posix()}' (FORMAT PARQUET)"),
                 CARPETA_DECISIONES / f"{mes}.parquet")
 
-    del_mes = tablas_por_modelo[config["estrategias"][campeona]["modelo"]][0]
-    salida = pd.DataFrame({"numero_de_cliente": del_mes["numero_de_cliente"],
-                           "probabilidad": del_mes[f"probabilidad_{config['calibracion']['metodo_salida']}"],
-                           "enviar": enviar[campeona]})
+    del_campeon = predicciones_por_modelo[estrategias[campeona]["modelo"]]
+    salida = pd.DataFrame({"numero_de_cliente": del_campeon["numero_de_cliente"],
+                           "probabilidad": del_campeon["probabilidad"], "enviar": enviar[campeona]})
     guardar(lambda ruta: salida.to_csv(ruta, index=False), CARPETA_SALIDA / f"churn_{mes}.csv")
     print(f"Envíos de {mes}: " + ", ".join(f"{e} {int(m.sum())}" for e, m in enviar.items())
           + f". Campeona: {campeona}", flush=True)
