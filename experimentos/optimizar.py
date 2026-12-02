@@ -23,6 +23,9 @@ from pipeline.target import CLASES
 MESES_ENTRENA = [201903, 201904, 201905]
 MES_VALIDA = 201908
 MUESTRA_CONTINUA = 0.10
+GANANCIA_ACIERTO, COSTO_ESTIMULO = 1_072_500, 27_500
+# La curva de ganancia se suaviza con un promedio móvil de 501 envíos antes de buscar su máximo
+VENTANA_SUAVIZADO = 501
 BASE_OPTUNA = Path("datos/optuna.db")
 RESULTADO = Path("experimentos/resultados/optimizacion_f.json")      # la mejor prueba
 PRUEBAS = Path("experimentos/resultados/optimizacion_f_pruebas.csv")  # todas las pruebas
@@ -48,6 +51,19 @@ def pesos(clase, peso_baja1, peso_baja3):
     return np.select([clase == "BAJA+1", clase == "BAJA+3"], [peso_baja1, peso_baja3], 1.0)
 
 
+def ganancia_suavizada(probabilidad, es_baja2):
+    """Máximo de la curva de ganancia suavizada y la cantidad de envíos donde se alcanza.
+
+    No fija un rango de envíos: el mejor corte cambia con la cantidad de bajas de cada mes.
+    """
+    orden = np.argsort(-probabilidad, kind="stable")
+    acumulada = np.cumsum(np.where(es_baja2[orden], GANANCIA_ACIERTO, -COSTO_ESTIMULO))
+    suavizada = np.convolve(acumulada, np.ones(VENTANA_SUAVIZADO) / VENTANA_SUAVIZADO, mode="valid")
+    mejor = int(np.argmax(suavizada))
+    # suavizada[k] promedia los cortes de k + 1 a k + 501 envíos: su centro es k + 251
+    return float(suavizada[mejor]), mejor + VENTANA_SUAVIZADO // 2 + 1
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--trials", type=int, default=200, help="total de pruebas, contando las ya hechas")
@@ -62,6 +78,7 @@ def main():
     dtrain = lgb.Dataset(entrena[columnas], label=positivo, free_raw_data=False)
     dvalid = lgb.Dataset(valida[columnas], label=(valida["clase_ternaria"] == "BAJA+2").astype(int),
                          reference=dtrain)
+    baja2_valida = (valida["clase_ternaria"] == "BAJA+2").to_numpy()
 
     def objetivo(trial):
         params = {**FIJOS,
@@ -78,6 +95,11 @@ def main():
                            callbacks=[lgb.early_stopping(int(50 + 5 / params["learning_rate"]), verbose=False)])
         trial.set_user_attr("arboles", modelo.best_iteration)
         trial.set_user_attr("segundos", round(time.time() - comienzo))
+        # La ganancia se registra para comparar las mejores pruebas, pero la búsqueda elige por AUC
+        probabilidad = modelo.predict(valida[columnas], num_iteration=modelo.best_iteration)
+        ganancia, envios = ganancia_suavizada(probabilidad, baja2_valida)
+        trial.set_user_attr("ganancia", ganancia)
+        trial.set_user_attr("envios", envios)
         return modelo.best_score["valid_0"]["auc"]
 
     BASE_OPTUNA.parent.mkdir(parents=True, exist_ok=True)
@@ -97,7 +119,9 @@ def main():
             "meses_entrena": MESES_ENTRENA, "mes_valida": MES_VALIDA, "muestra_continua": MUESTRA_CONTINUA,
             "fijos": FIJOS}, indent=2))
         estudio.trials_dataframe().to_csv(PRUEBAS, index=False)
-        print(f"Prueba {trial.number}: AUC {trial.value:.5f}, {trial.user_attrs.get('segundos')} s. "
+        ganancia = trial.user_attrs.get("ganancia")
+        texto = f", ganancia {ganancia / 1e6:.1f} M con {trial.user_attrs['envios']} envíos" if ganancia else ""
+        print(f"Prueba {trial.number}: AUC {trial.value:.5f}{texto}, {trial.user_attrs.get('segundos')} s. "
               f"Mejor: {mejor.value:.5f} (prueba {mejor.number})", flush=True)
 
     estudio.optimize(objetivo, n_trials=faltan, callbacks=[guardar_resultado])
