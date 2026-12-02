@@ -13,19 +13,41 @@ modelos:
     # 0 usa todas las vCPU. Pendiente de medir (4, 7 u 8)
     hilos: 0
 
-# Cada estrategia combina un modelo y una regla de corte:
-#   cantidad: los N clientes con mayor probabilidad
+calibracion:
+  # Método que va a la columna probabilidad de la salida: grupos, isotonica o platt
+  metodo_salida: platt
+  # Tamaño de cada grupo del método por grupos
+  clientes_por_grupo: 2000
+
+# Cada estrategia combina un modelo y una regla que decide cuántos envíos hacer
+# (siempre a los de mayor score):
+#   umbral: probabilidad calibrada con el método indicado mayor o igual al valor
+#   optimo_mes_conocido: la proporción que maximizó la ganancia en m-2
 #   proporcion: esa proporción de los clientes del mes
-# Valores provisorios: salen de la búsqueda en 201908 y se ajustan en 201910
+#   cantidad: los N de mayor score
 estrategias:
-  ponderado_cantidad:
+  ponderado_umbral_platt:
     modelo: ponderado
-    regla: cantidad
-    valor: 10000
+    regla: umbral
+    valor: 0.025
+    calibracion: platt
+  ponderado_umbral_isotonica:
+    modelo: ponderado
+    regla: umbral
+    valor: 0.025
+    calibracion: isotonica
+  ponderado_umbral_grupos:
+    modelo: ponderado
+    regla: umbral
+    valor: 0.025
+    calibracion: grupos
+  ponderado_optimo_mes_conocido:
+    modelo: ponderado
+    regla: optimo_mes_conocido
   ponderado_proporcion:
     modelo: ponderado
     regla: proporcion
-    valor: 0.075
+    valor: 0.025
 
-# La que define la columna enviar de la salida
-campeona: ponderado_cantidad
+# Provisoria, hasta el backtest en 201908-201910
+campeona: ponderado_umbral_platt
