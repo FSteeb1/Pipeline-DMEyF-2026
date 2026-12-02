@@ -1,6 +1,6 @@
 """Procesa un mes de punta a punta: python correr_mes.py input/<yyyymm>.csv
 
-Etapas: ingesta, validación de datos, clases, features, entrenamiento y scoring de cada modelo,
+Etapas: ingesta; validación de datos; clases; features; entrenamiento, scoring y calibración de cada modelo;
 decisión de envíos y métricas. Mide el tiempo de cada etapa. Si todas terminan, anota el mes en
 datos/meses_procesados.csv; si una falla, frena y el mes se puede volver a correr.
 """
@@ -14,7 +14,7 @@ from pipeline.entrenamiento import entrenar, leer_config
 from pipeline.features import calcular_features
 from pipeline.ingesta import MESES_PROCESADOS, ingestar
 from pipeline.reporte import agregar_metricas
-from pipeline.scoring import puntuar
+from pipeline.scoring import mes_conocido, puntuar
 from pipeline.target import calcular_clases
 from pipeline.validacion_datos import validar
 
@@ -61,13 +61,15 @@ def correr_mes(ruta_csv):
     mes = ingesta["foto_mes"]
     validacion = reloj.medir("validacion", validar, mes)
     reloj.medir("clases", calcular_clases)
-    features = reloj.medir("features", calcular_features, [mes])
+    # Las features del mes y del mes conocido (m-2), que se usa para calibrar
+    features = reloj.medir("features", calcular_features, [mes, mes_conocido(mes)])
 
-    predicciones = {}
+    tablas = {}
     for modelo in sorted({e["modelo"] for e in config["estrategias"].values()}):
         reloj.medir(f"entrenamiento_{modelo}", entrenar, mes, modelo, config)
-        predicciones[modelo] = reloj.medir(f"scoring_{modelo}", puntuar, mes, modelo, features)
-    decisiones = reloj.medir("decision", decidir, mes, predicciones, config)
+        tablas[modelo] = reloj.medir(f"scoring_{modelo}", puntuar, mes, modelo, features,
+                                     config["calibracion"]["clientes_por_grupo"])
+    decisiones = reloj.medir("decision", decidir, mes, tablas, config)
 
     total = reloj.total()
     envios = decisiones.groupby("estrategia")["enviar"].sum()
