@@ -12,3 +12,20 @@ modelos:
     semillas: 1
     # 0 usa todas las vCPU. Pendiente de medir (4, 7 u 8)
     hilos: 0
+
+# Cada estrategia combina un modelo y una regla de corte:
+#   cantidad: los N clientes con mayor probabilidad
+#   proporcion: esa proporción de los clientes del mes
+# Valores provisorios: salen de la búsqueda en 201908 y se ajustan en 201910
+estrategias:
+  ponderado_cantidad:
+    modelo: ponderado
+    regla: cantidad
+    valor: 10000
+  ponderado_proporcion:
+    modelo: ponderado
+    regla: proporcion
+    valor: 0.075
+
+# La que define la columna enviar de la salida
+campeona: ponderado_cantidad
