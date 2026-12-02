@@ -109,6 +109,8 @@ def main():
     hechas = len([t for t in estudio.trials if t.state == optuna.trial.TrialState.COMPLETE])
     faltan = max(total - hechas, 0)
     print(f"Pruebas hechas: {hechas}. Faltan: {faltan}", flush=True)
+    # Al retomar, arranca de otra semilla (con la misma repetiría las primeras pruebas)
+    estudio.sampler = optuna.samplers.TPESampler(seed=SEMILLAS[0] + hechas)
 
     def guardar_resultado(estudio, trial):
         mejor = estudio.best_trial
