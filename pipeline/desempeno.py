@@ -13,7 +13,6 @@ import sys
 import duckdb
 from sklearn.metrics import roc_auc_score
 
-from pipeline.calibracion import METODOS
 from pipeline.decision import CARPETA_DECISIONES
 from pipeline.entrenamiento import mes_de_periodo
 from pipeline.features import periodo
@@ -58,8 +57,7 @@ def medir(mes):
         filas += [(mes, modelo, "auc", roc_auc_score(es_baja2, score)),
                   (mes, modelo, "ganancia_maxima_suavizada", maximo),
                   (mes, modelo, "envios_del_maximo", envios)]
-        filas += [(mes, modelo, f"bajas2_esperadas_{metodo}", float(tabla[f"probabilidad_{metodo}"].sum()))
-                  for metodo in METODOS]
+        filas.append((mes, modelo, "bajas2_esperadas", float(tabla["probabilidad"].sum())))
     return filas
 
 
