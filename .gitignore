@@ -3,6 +3,7 @@ input/*
 output/*
 reportes/*
 datos/*
+modelos/*
 !*/.gitkeep
 
 # Python
