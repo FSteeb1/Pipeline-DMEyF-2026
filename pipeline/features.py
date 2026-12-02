@@ -1,0 +1,102 @@
+"""Features de cada cliente y mes.
+
+Es la única definición de las features: la usan el entrenamiento y la producción.
+Para cada variable: el valor del mes, lags y deltas de 1 y 2 meses, cambios relativos contra 1 y 2 meses
+atrás y la tendencia de los últimos 4 meses. Además, sumas de las tarjetas Visa y Master.
+Si el cliente faltó un mes, el lag de ese mes queda NULL.
+"""
+import sys
+from pathlib import Path
+
+import duckdb
+import pandas as pd
+
+from pipeline.validacion_datos import CARPETA_HISTORIA, ESQUEMA, leer_esquema
+
+# Fechas de cierre de las tarjetas: cambian con el calendario y no dicen nada del cliente
+EXCLUIDAS = ["Visa_fultimo_cierre", "Master_fultimo_cierre"]
+MESES_DE_HISTORIA = 3      # la tendencia usa el mes y los 3 anteriores
+TARJETAS = ["msaldototal", "mconsumototal", "mlimitecompra", "mpagado"]
+
+
+def periodo(mes):
+    """El mes como número correlativo, para poder sumar y restar meses."""
+    return (mes // 100) * 12 + mes % 100
+
+
+def variables_base(ruta_esquema=ESQUEMA):
+    return [v for v in leer_esquema(ruta_esquema) if v not in EXCLUIDAS]
+
+
+def sumar_tarjetas():
+    """Suma de Visa y Master. Si el cliente no tiene ninguna de las dos, queda NULL."""
+    sumas = [f"""CASE WHEN "Visa_{c}" IS NULL AND "Master_{c}" IS NULL THEN NULL
+                      ELSE coalesce("Visa_{c}", 0) + coalesce("Master_{c}", 0) END AS "tarjetas_{c}" """
+             for c in TARJETAS]
+    sumas.append("""(coalesce("Visa_msaldototal", 0) + coalesce("Master_msaldototal", 0))
+                    / nullif(coalesce("Visa_mlimitecompra", 0) + coalesce("Master_mlimitecompra", 0), 0)
+                    AS tarjetas_saldo_sobre_limite""")
+    return sumas
+
+
+def calcular_features(meses, carpeta_historia=CARPETA_HISTORIA, ruta_esquema=ESQUEMA):
+    """Devuelve un DataFrame con numero_de_cliente, foto_mes y las features de los meses pedidos."""
+    variables = variables_base(ruta_esquema)
+    desde = min(periodo(m) for m in meses) - MESES_DE_HISTORIA
+    lista_meses = ", ".join(str(m) for m in meses)
+
+    historia = []
+    for v in variables:
+        historia += [f'first_value("{v}") OVER mes_1 AS "{v}_lag1"',
+                     f'first_value("{v}") OVER mes_2 AS "{v}_lag2"',
+                     f'regr_slope("{v}", periodo) OVER ultimos_4 AS "{v}_tendencia4"']
+
+    # (cálculo, nombre) de cada feature. Todas se guardan como FLOAT para ocupar la mitad de memoria.
+    derivadas = []
+    for v in variables:
+        derivadas += [(f'"{v}"', v), (f'"{v}_lag1"', f"{v}_lag1"), (f'"{v}_lag2"', f"{v}_lag2"),
+                      (f'"{v}" - "{v}_lag1"', f"{v}_delta1"),
+                      (f'"{v}" - "{v}_lag2"', f"{v}_delta2"),
+                      (f'("{v}" - "{v}_lag1") / (abs("{v}_lag1") + 1)', f"{v}_relativo1"),
+                      (f'("{v}" - "{v}_lag2") / (abs("{v}_lag2") + 1)', f"{v}_relativo2"),
+                      (f'"{v}_tendencia4"', f"{v}_tendencia4")]
+    derivadas += [(f'"tarjetas_{c}"', f"tarjetas_{c}") for c in TARJETAS]
+    derivadas.append(('tarjetas_saldo_sobre_limite', 'tarjetas_saldo_sobre_limite'))
+
+    consulta = f"""
+        WITH datos AS (
+            SELECT *, (foto_mes // 100) * 12 + foto_mes % 100 AS periodo
+            FROM read_parquet('{(carpeta_historia / "*.parquet").as_posix()}')
+            WHERE (foto_mes // 100) * 12 + foto_mes % 100 >= {desde}
+        ),
+        con_historia AS (
+            SELECT numero_de_cliente, foto_mes, {", ".join(f'"{v}"' for v in variables)},
+                   {", ".join(sumar_tarjetas())},
+                   {", ".join(historia)}
+            FROM datos
+            WINDOW mes_1 AS (PARTITION BY numero_de_cliente ORDER BY periodo
+                             RANGE BETWEEN 1 PRECEDING AND 1 PRECEDING),
+                   mes_2 AS (PARTITION BY numero_de_cliente ORDER BY periodo
+                             RANGE BETWEEN 2 PRECEDING AND 2 PRECEDING),
+                   ultimos_4 AS (PARTITION BY numero_de_cliente ORDER BY periodo
+                                 RANGE BETWEEN 3 PRECEDING AND CURRENT ROW)
+        )
+        SELECT numero_de_cliente, foto_mes,
+               {", ".join(f'CAST({calculo} AS FLOAT) AS "{nombre}"' for calculo, nombre in derivadas)}
+        FROM con_historia
+        WHERE foto_mes IN ({lista_meses})
+        ORDER BY foto_mes, numero_de_cliente
+    """
+    with duckdb.connect() as con:
+        return con.execute(consulta).df()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit("Uso: python -m pipeline.features <yyyymm> [<yyyymm> ...]")
+    tabla = calcular_features([int(m) for m in sys.argv[1:]])
+    columnas = [c for c in tabla.columns if c not in ("numero_de_cliente", "foto_mes")]
+    print(f"{len(tabla)} filas, {len(columnas)} features")
+    print(tabla.groupby("foto_mes").size().to_string())
+    nulos = tabla[columnas].isna().mean().sort_values(ascending=False)
+    print("\nFeatures con más nulos:\n", nulos.head(10).round(3).to_string())
