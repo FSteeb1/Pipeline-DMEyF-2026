@@ -4,6 +4,7 @@ Es la única definición de las features: la usan el entrenamiento y la producci
 Para cada variable: el valor del mes, lags y deltas de 1 y 2 meses, cambios relativos contra 1 y 2 meses
 atrás y la tendencia de los últimos 4 meses. Además, sumas de las tarjetas Visa y Master.
 Si el cliente faltó un mes, el lag de ese mes queda NULL.
+features_vacias lista las que vienen en NULL para todos los clientes de un mes.
 """
 import sys
 from pathlib import Path
@@ -89,6 +90,16 @@ def calcular_features(meses, carpeta_historia=CARPETA_HISTORIA, ruta_esquema=ESQ
     """
     with duckdb.connect() as con:
         return con.execute(consulta).df()
+
+
+def features_vacias(features, mes):
+    """Features en NULL para todos los clientes de `mes`, por ejemplo el lag de una variable que la validación
+    anuló el mes anterior. El modelo no puede aprovecharlas, así que se puede entrenar sin ellas."""
+    del_mes = features[features["foto_mes"] == mes].drop(columns=["numero_de_cliente", "foto_mes"])
+    # Sin filas, isna().all() daría True en todas las columnas y se entrenaría sin ninguna feature
+    if del_mes.empty:
+        raise ValueError(f"No hay features de {mes}")
+    return del_mes.columns[del_mes.isna().all()].tolist()
 
 
 if __name__ == "__main__":

@@ -3,7 +3,8 @@
 Toma la copia del mes (datos/crudo), convierte los valores a número y controla columnas, clientes y
 cada variable. Guarda el mes validado en datos/historia y las medidas de calidad en datos/calidad.
 Frena si el mes no es confiable. Si una variable viene entera en cero y eso no puede ser casualidad,
-la pasa a NULL. Si la distribución de una variable cambia más que lo habitual, avisa.
+la pasa a NULL. Si falta una variable del esquema, la trata igual: queda en NULL y el mes sigue.
+Si la distribución de una variable cambia más que lo habitual, avisa.
 """
 import os
 import sys
@@ -33,6 +34,8 @@ VARIABLE_DE_ACTIVIDAD = "ctrx_quarter"
 # Los que no siguen se reparten entre deciles de numero_de_cliente: lo normal fue que el decil con más
 # tenga entre el 15% y el 24%. Si falta un rango entero de clientes, ese decil se acerca al 100%.
 CONCENTRACION_MAXIMA = 0.50
+# Si falta más de esta proporción de las variables del esquema, el archivo no es del tipo esperado. Sin medir
+FALTANTES_MAXIMAS = 0.50
 # Una variable en cero para todos se anula si normalmente al menos esta cantidad de clientes
 # tiene un valor distinto de cero: que ninguno lo tenga no puede ser casualidad.
 CLIENTES_CON_VALOR_MINIMO = 100
@@ -53,25 +56,32 @@ def leer_esquema(ruta):
 
 
 def controlar_columnas(columnas, variables):
-    """Frena si falta una columna. Devuelve las que sobran, que no se usan."""
-    faltan = [v for v in CLAVE + variables if v not in columnas]
-    if faltan:
-        raise ErrorDeValidacion(f"Faltan {len(faltan)} columnas: {faltan}")
-    return [c for c in columnas if c not in CLAVE + variables]
+    """Devuelve las variables que faltan y las columnas que sobran, que no se usan.
+    Frena si falta la clave o más de la mitad de las variables."""
+    sin_clave = [c for c in CLAVE if c not in columnas]
+    if sin_clave:
+        raise ErrorDeValidacion(f"Faltan las columnas {sin_clave}")
+    faltan = [v for v in variables if v not in columnas]
+    if len(faltan) > FALTANTES_MAXIMAS * len(variables):
+        raise ErrorDeValidacion(f"Faltan {len(faltan)} de {len(variables)} variables: "
+                                "el archivo no es del tipo esperado")
+    return faltan, [c for c in columnas if c not in CLAVE + variables]
 
 
-def convertir_a_numeros(con, ruta_crudo, variables):
-    """Crea la tabla `mes` con números. Frena si algún valor no se puede convertir."""
+def convertir_a_numeros(con, ruta_crudo, variables, faltan):
+    """Crea la tabla `mes` con números; las variables que faltan quedan en NULL.
+    Frena si algún valor no se puede convertir."""
     origen = f"read_parquet('{ruta_crudo.as_posix()}')"
     fallas = ", ".join(
-        f'count("{v}") - count(TRY_CAST("{v}" AS DOUBLE)) AS "{v}"' for v in variables)
+        f'count("{v}") - count(TRY_CAST("{v}" AS DOUBLE)) AS "{v}"' for v in variables if v not in faltan)
     cantidad = con.execute(f"SELECT {fallas} FROM {origen}").df().iloc[0]
     con_fallas = cantidad[cantidad > 0].to_dict()
     if con_fallas:
         raise ErrorDeValidacion(f"Hay valores que no son números: {con_fallas}")
 
     claves = ", ".join(f"CAST({c} AS BIGINT) AS {c}" for c in CLAVE)
-    valores = ", ".join(f'CAST("{v}" AS DOUBLE) AS "{v}"' for v in variables)
+    valores = ", ".join(f'CAST(NULL AS DOUBLE) AS "{v}"' if v in faltan else f'CAST("{v}" AS DOUBLE) AS "{v}"'
+                        for v in variables)
     con.execute(f"CREATE OR REPLACE TABLE mes AS SELECT {claves}, {valores} FROM {origen}")
 
 
@@ -199,8 +209,8 @@ def validar(mes, carpeta_crudo=CARPETA_CRUDO, carpeta_historia=CARPETA_HISTORIA,
 
     variables = leer_esquema(ruta_esquema)
     with duckdb.connect() as con:
-        sobran = controlar_columnas(con.read_parquet(str(ruta_crudo)).columns, variables)
-        convertir_a_numeros(con, ruta_crudo, variables)
+        faltan, sobran = controlar_columnas(con.read_parquet(str(ruta_crudo)).columns, variables)
+        convertir_a_numeros(con, ruta_crudo, variables, faltan)
         datos = con.execute("SELECT * FROM mes").df()
 
         ruta_anterior = carpeta_historia / f"{mes_anterior(mes)}.parquet"
@@ -213,12 +223,15 @@ def validar(mes, carpeta_crudo=CARPETA_CRUDO, carpeta_historia=CARPETA_HISTORIA,
         calidad = medir_calidad(datos, variables)
         calidad["psi"] = medir_psi(con, datos, variables, previa, carpeta_historia).to_numpy()
         decidida = decidir(calidad, previa)
+        # Una variable que falta se trata como anulada: queda en NULL y no sirve de referencia para el PSI
+        decidida = decidida.assign(accion=decidida["accion"].mask(decidida["variable"].isin(faltan), "anular"))
         anuladas = decidida.loc[decidida["accion"] == "anular", "variable"].tolist()
 
         guardar_historia(con, variables, anuladas, carpeta_historia / f"{mes}.parquet")
         guardar(lambda ruta: decidida.to_csv(ruta, index=False), carpeta_calidad / f"{mes}.csv")
 
-    return {"foto_mes": mes, "columnas_que_sobran": sobran, "clientes": clientes, "anuladas": anuladas,
+    return {"foto_mes": mes, "columnas_que_sobran": sobran, "faltantes": faltan, "clientes": clientes,
+            "anuladas": anuladas,
             "avisos": decidida.loc[decidida["accion"] == "avisar", "variable"].tolist()}
 
 

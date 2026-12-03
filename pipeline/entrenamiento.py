@@ -3,7 +3,11 @@
 Cuando llega el mes m, entrena con los meses m-5 a m-3 (configurable en config.yaml): m-3 es el más
 reciente con BAJA+3 conocido. Usa todas las bajas y una muestra de los CONTINUA, con los hiperparámetros,
 los pesos y la cantidad de árboles de la mejor prueba de la búsqueda (experimentos/optimizar.py).
+Si el modelo tiene `maximo_anuladas_para_entrenar`, los meses en que la validación anuló más variables que
+ese máximo no entran a la ventana, que se corre hacia atrás para seguir con 3 meses.
 Entrena un modelo por semilla, los guarda en modelos/<nombre>/<mes>/ y los anota en modelos/registro.csv.
+correr_mes.py le pasa las features vacías del mes a puntuar para que entrene sin ellas; corrido solo
+(python -m pipeline.entrenamiento) usa todas.
 """
 import json
 import sys
@@ -20,12 +24,14 @@ import yaml
 from pipeline.features import calcular_features, periodo
 from pipeline.semillas import SEMILLAS
 from pipeline.target import CLASES
-from pipeline.validacion_datos import guardar
+from pipeline.validacion_datos import CARPETA_CALIDAD, guardar
 
 CONFIG = Path("config.yaml")
 CARPETA_MODELOS = Path("modelos")
 REGISTRO = CARPETA_MODELOS / "registro.csv"
 CLAVE = ["numero_de_cliente", "foto_mes"]
+# Cuántos meses más atrás se puede correr la ventana para reemplazar meses excluidos
+MESES_DE_RESERVA = 6
 
 class ErrorDeEntrenamiento(Exception):
     pass
@@ -41,9 +47,27 @@ def mes_de_periodo(numero):
     return anio * 100 + mes + 1
 
 
-def meses_de_entrenamiento(mes, desde, hasta):
-    """Meses de m - desde a m - hasta. Para 202001, con 5 y 3: 201908, 201909 y 201910."""
-    return [mes_de_periodo(periodo(mes) - atras) for atras in range(desde, hasta - 1, -1)]
+def cantidad_de_anuladas(mes, carpeta_calidad=CARPETA_CALIDAD):
+    """Variables que la validación anuló en `mes`, por venir enteras en cero o por faltar en el archivo."""
+    ruta = carpeta_calidad / f"{mes}.csv"
+    if not ruta.exists():
+        raise ErrorDeEntrenamiento(f"No existe {ruta}: {mes} no pasó por la validación")
+    return int((pd.read_csv(ruta)["accion"] == "anular").sum())
+
+
+def meses_de_entrenamiento(mes, desde, hasta, excluir=lambda m: False):
+    """Meses de m - desde a m - hasta. Para 202001, con 5 y 3: 201908, 201909 y 201910.
+    Si excluir(m) da verdadero para alguno, se toma uno anterior para seguir con la misma cantidad:
+    para 202009, si se excluye 202006, quedan 202003, 202004 y 202005."""
+    cantidad = desde - hasta + 1
+    meses = []
+    for atras in range(hasta, desde + 1 + MESES_DE_RESERVA):
+        candidato = mes_de_periodo(periodo(mes) - atras)
+        if not excluir(candidato):
+            meses.insert(0, candidato)
+        if len(meses) == cantidad:
+            return meses
+    raise ErrorDeEntrenamiento(f"No hay {cantidad} meses sin excluir para entrenar {mes}")
 
 
 def leer_hiperparametros(ruta):
@@ -93,10 +117,17 @@ def anotar_en_registro(fila):
     guardar(lambda ruta: registro.to_csv(ruta, index=False), REGISTRO)
 
 
-def entrenar(mes, nombre, config=None):
-    """Entrena el modelo `nombre` de config.yaml para predecir `mes`. Devuelve las rutas de los modelos."""
+def entrenar(mes, nombre, config=None, sin_features=()):
+    """Entrena el modelo `nombre` de config.yaml para predecir `mes`. Devuelve las rutas de los modelos.
+    sin_features: columnas que no se usan (las vacías del mes a puntuar, ver features.features_vacias)."""
     ajustes = (config or leer_config())["modelos"][nombre]
-    meses = meses_de_entrenamiento(mes, ajustes["meses_atras_desde"], ajustes["meses_atras_hasta"])
+    maximo = ajustes.get("maximo_anuladas_para_entrenar")
+
+    def con_muchas_anuladas(m):
+        return maximo is not None and cantidad_de_anuladas(m) > maximo
+
+    meses = meses_de_entrenamiento(mes, ajustes["meses_atras_desde"], ajustes["meses_atras_hasta"],
+                                   con_muchas_anuladas)
     params, pesos, arboles, prueba = leer_hiperparametros(ajustes["hiperparametros"])
     if ajustes.get("hilos"):
         params["num_threads"] = ajustes["hilos"]
@@ -104,7 +135,7 @@ def entrenar(mes, nombre, config=None):
     inicio = time.time()
     # La muestra usa siempre la primera semilla, como la búsqueda: cambia solo el azar de LightGBM
     datos = armar_datos(meses, ajustes["clase"], ajustes["muestra_continua"], SEMILLAS[0])
-    columnas = [c for c in datos.columns if c not in CLAVE + ["clase"]]
+    columnas = [c for c in datos.columns if c not in CLAVE + ["clase"] and c not in sin_features]
     clase = datos["clase"].to_numpy()
     dtrain = lgb.Dataset(datos[columnas], label=np.isin(clase, ["BAJA+2", *pesos]).astype(int),
                          weight=pesos_por_clase(clase, pesos))
@@ -121,10 +152,11 @@ def entrenar(mes, nombre, config=None):
     anotar_en_registro({
         "fecha": datetime.now().isoformat(timespec="seconds"), "modelo": nombre, "mes_a_predecir": mes,
         "meses_entrena": " ".join(str(m) for m in meses), "filas": len(datos), "features": len(columnas),
-        "arboles": arboles, "semillas": len(archivos), "hiperparametros": ajustes["hiperparametros"],
-        "prueba": prueba, "segundos": segundos, "carpeta": carpeta.as_posix()})
-    print(f"{nombre} para {mes}: {len(archivos)} modelos con {meses}, {len(datos)} filas, {segundos} s",
-          flush=True)
+        "features_sacadas": len(sin_features), "arboles": arboles, "semillas": len(archivos),
+        "hiperparametros": ajustes["hiperparametros"], "prueba": prueba, "segundos": segundos,
+        "carpeta": carpeta.as_posix()})
+    print(f"{nombre} para {mes}: {len(archivos)} modelos con {meses}, {len(datos)} filas, "
+          f"{len(sin_features)} features vacías sacadas, {segundos} s", flush=True)
     return archivos
 
 

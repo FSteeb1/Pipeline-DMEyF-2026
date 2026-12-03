@@ -26,6 +26,32 @@ modelos:
     muestra_continua: 0.10
     semillas: 1
     hilos: 0
+  # Variantes del ponderado para medir en 2019 dos reglas para meses con variables rotas
+  # (experimentos/backtest.py). correr_mes.py no las usa: solo entrena los modelos de las estrategias.
+  ponderado_sin_vacias:
+    nombre: Ponderado sin vacías
+    hiperparametros: experimentos/resultados/optimizacion_ponderado.json
+    clase: clase_extendida
+    meses_atras_desde: 5
+    meses_atras_hasta: 3
+    muestra_continua: 0.10
+    semillas: 1
+    hilos: 0
+    # Entrena sin las features que vienen en NULL para todos los clientes del mes a puntuar
+    sacar_features_vacias: true
+  ponderado_sin_meses_rotos:
+    nombre: Ponderado sin meses rotos
+    hiperparametros: experimentos/resultados/optimizacion_ponderado.json
+    clase: clase_extendida
+    meses_atras_desde: 5
+    meses_atras_hasta: 3
+    muestra_continua: 0.10
+    semillas: 1
+    hilos: 0
+    # No entrena con los meses en que la validación anuló más variables que este máximo; la ventana
+    # se corre hacia atrás para seguir con 3 meses. Sale de 2019: con 5 quedan afuera 201905 (7 anuladas)
+    # y 201910 (14), y no 201904 (2)
+    maximo_anuladas_para_entrenar: 5
 
 # Cada estrategia combina un modelo y una regla que decide cuántos envíos hacer
 # (siempre a los de mayor score):

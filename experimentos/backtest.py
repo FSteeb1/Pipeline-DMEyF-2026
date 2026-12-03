@@ -1,7 +1,7 @@
 """Backtest en 2019 de las estrategias de corte y de las variantes de calibración.
 
-Para cada mes de prueba (201908, 201909 y 201910) hace lo mismo que el pipeline: entrena el modelo con
-m-5 a m-3 y lo aplica al mes y a los meses conocidos. Después compara, con las bajas reales del mes,
+Para cada mes de prueba (por defecto 201908, 201909 y 201910) hace lo mismo que el pipeline: entrena el
+modelo con m-5 a m-3 y lo aplica al mes y a los meses conocidos. Después compara, con las bajas reales del mes,
 la ganancia de cada estrategia:
 - proporción fija (2,5%) y proporción óptima de m-2;
 - umbral 0,025 con cada método de calibración (grupos, isotónica, Platt), en tres variantes:
@@ -11,9 +11,15 @@ la ganancia de cada estrategia:
     los meses conocidos y no solo la de m-2.
 Nota: 201908 es el mes con que la búsqueda eligió los hiperparámetros, y de donde salió el 2,5%, así que ahí los
 resultados son optimistas. 201909 y 201910 son comparaciones limpias.
-El modelo se elige con --modelo (por defecto, ponderado) entre los de config.yaml.
+Con --meses se eligen otros meses. En 201906 y 201907 el modelo entrena con 201901 y 201902, que no tienen
+todos los lags porque falta 2018, y los meses conocidos anteriores a 201901 se saltean (sin ellos no hay
+variante varios_meses).
+El modelo se elige con --modelo (por defecto, ponderado) entre los de config.yaml. Si tiene
+sacar_features_vacias, entrena sin las features vacías del mes, como correr_mes.py; si tiene
+maximo_anuladas_para_entrenar, saltea los meses con más anuladas, como entrenar().
 Entrena con las funciones del pipeline (los modelos quedan en modelos/<modelo>/<mes>/ y en el registro),
-pero no escribe en output/ ni en datos/. Guarda experimentos/resultados/backtest_2019_<modelo>.csv.
+pero no escribe en output/ ni en datos/. Guarda experimentos/resultados/backtest_2019_<modelo>_<meses>.csv,
+con los meses en el nombre para no pisar los resultados de corridas anteriores.
 """
 import argparse
 from pathlib import Path
@@ -24,8 +30,9 @@ import pandas as pd
 from pipeline.calibracion import calibrar, corregir_nivel
 from pipeline.scoring import aplicar, cargar_modelos, leer_clase, tasa_promedio
 from pipeline.entrenamiento import entrenar, leer_config, mes_de_periodo
-from pipeline.features import calcular_features, periodo
+from pipeline.features import calcular_features, features_vacias, periodo
 from pipeline.ganancia import COSTO_ESTIMULO, GANANCIA_ACIERTO, ganancia_suavizada
+from pipeline.validacion_datos import CARPETA_HISTORIA
 
 MESES_PRUEBA = [201908, 201909, 201910]
 MESES_ATRAS_EXTRA = [6, 7]   # meses conocidos anteriores a la ventana de entrenamiento (m-5 a m-3)
@@ -54,10 +61,13 @@ def ganancia(tabla, envios):
 
 def probar_mes(mes, config, modelo):
     clientes_por_grupo = CLIENTES_POR_GRUPO
-    entrenar(mes, modelo, config)
-    modelos = cargar_modelos(mes, modelo)
     conocidos = [atras(mes, 2)] + [atras(mes, meses) for meses in MESES_ATRAS_EXTRA]
+    # Para 201906 y 201907, m-6 y m-7 caen antes de 201901: se saltean
+    conocidos = [m for m in conocidos if (CARPETA_HISTORIA / f"{m}.parquet").exists()]
     features = calcular_features([mes] + conocidos)
+    sacar = features_vacias(features, mes) if config["modelos"][modelo].get("sacar_features_vacias") else []
+    entrenar(mes, modelo, config, sacar)
+    modelos = cargar_modelos(mes, modelo)
 
     del_mes = con_clase(modelos, features, mes)
     del_m2 = con_clase(modelos, features, conocidos[0])
@@ -67,7 +77,10 @@ def probar_mes(mes, config, modelo):
     envios = {"proporcion_fija": round(PROPORCION * len(del_mes))}
     _, envios_m2 = ganancia_suavizada(del_m2["score"].to_numpy(), del_m2["baja2"].to_numpy())
     envios["optimo_m2"] = round(envios_m2 / len(del_m2) * len(del_mes))
-    for variante, base in [("solo_m2", del_m2), ("varios_meses", varios), ("nivel_largo", del_m2)]:
+    variantes = [("solo_m2", del_m2), ("nivel_largo", del_m2)]
+    if len(conocidos) > 1:
+        variantes.append(("varios_meses", varios))
+    for variante, base in variantes:
         traducciones = calibrar(base["score"].to_numpy(), base["baja2"].to_numpy(), clientes_por_grupo)
         for metodo, traducir in traducciones.items():
             probabilidad = traducir(del_mes["score"].to_numpy())
@@ -79,7 +92,7 @@ def probar_mes(mes, config, modelo):
     maximo, envios_maximo = ganancia_suavizada(del_mes["score"].to_numpy(), del_mes["baja2"].to_numpy())
     filas.append({"mes": mes, "estrategia": "maximo_de_la_curva", "envios": envios_maximo, "ganancia": maximo})
     print(f"{mes}: {int(del_mes['baja2'].sum())} BAJA+2; m-2 con tasa {del_m2['baja2'].mean():.4f}, "
-          f"promedio largo {tasa_larga:.4f}", flush=True)
+          f"promedio largo {tasa_larga:.4f}, {len(sacar)} features sacadas", flush=True)
     return filas
 
 
@@ -87,19 +100,24 @@ def main():
     config = leer_config()
     parser = argparse.ArgumentParser()
     parser.add_argument("--modelo", choices=list(config["modelos"]), default="ponderado")
-    modelo = parser.parse_args().modelo
-    resultado = CARPETA_RESULTADOS / f"backtest_2019_{modelo}.csv"
+    parser.add_argument("--meses", nargs="+", type=int, default=MESES_PRUEBA)
+    args = parser.parse_args()
+    modelo = args.modelo
+    meses = "-".join(str(m) for m in args.meses)
+    resultado = CARPETA_RESULTADOS / f"backtest_2019_{modelo}_{meses}.csv"
 
-    resultados = pd.DataFrame([fila for mes in MESES_PRUEBA for fila in probar_mes(mes, config, modelo)])
+    resultados = pd.DataFrame([fila for mes in args.meses for fila in probar_mes(mes, config, modelo)])
     resultado.parent.mkdir(parents=True, exist_ok=True)
     resultados.to_csv(resultado, index=False)
     print(f"\nModelo {modelo}")
 
     tabla = resultados.pivot(index="estrategia", columns="mes", values="ganancia") / 1e6
     tabla["total"] = tabla.sum(axis=1)
-    tabla["total_sin_201908"] = tabla[[201909, 201910]].sum(axis=1)
+    limpios = [m for m in (201909, 201910) if m in tabla.columns]
+    tabla["total_201909_201910"] = tabla[limpios].sum(axis=1)
     print("\nGanancia (millones):")
-    print(tabla.sort_values("total_sin_201908", ascending=False).round(1).to_string())
+    orden = "total_201909_201910" if limpios else "total"
+    print(tabla.sort_values(orden, ascending=False).round(1).to_string())
     print("\nEnvíos:")
     print(resultados.pivot(index="estrategia", columns="mes", values="envios").to_string())
 

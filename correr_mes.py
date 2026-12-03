@@ -13,7 +13,7 @@ from pipeline.dashboard import armar_dashboard
 from pipeline.decision import decidir
 from pipeline.desempeno import medir
 from pipeline.entrenamiento import entrenar, leer_config
-from pipeline.features import calcular_features
+from pipeline.features import calcular_features, features_vacias
 from pipeline.ingesta import MESES_PROCESADOS, ingestar
 from pipeline.reporte import agregar_metricas
 from pipeline.scoring import mes_conocido, puntuar
@@ -65,10 +65,16 @@ def correr_mes(ruta_csv):
     reloj.medir("clases", calcular_clases)
     # Las features del mes y del mes conocido (m-2), que se usa para calibrar
     features = reloj.medir("features", calcular_features, [mes, mes_conocido(mes)])
+    # Features en NULL para todos los clientes, por una variable anulada o faltante en m, m-1 o m-2.
+    # Las del mes se sacan del entrenamiento en los modelos con sacar_features_vacias.
+    # Las del mes conocido solo se informan: afectan la calibración, no los envíos.
+    vacias = features_vacias(features, mes)
+    vacias_conocido = features_vacias(features, mes_conocido(mes))
 
     predicciones = {}
     for modelo in sorted({e["modelo"] for e in config["estrategias"].values()}):
-        reloj.medir(f"entrenamiento_{modelo}", entrenar, mes, modelo, config)
+        sacar = vacias if config["modelos"][modelo].get("sacar_features_vacias") else []
+        reloj.medir(f"entrenamiento_{modelo}", entrenar, mes, modelo, config, sacar)
         predicciones[modelo] = reloj.medir(f"scoring_{modelo}", puntuar, mes, modelo, features)
     decisiones = reloj.medir("decision", decidir, mes, predicciones, config)
     # Cuando llega m se conocen las bajas de m-2: su desempeño real
@@ -80,7 +86,10 @@ def correr_mes(ruta_csv):
                      + [(mes, None, "segundos_total", total),
                         (mes, None, "clientes", ingesta["clientes"]),
                         (mes, None, "variables_anuladas", len(validacion["anuladas"])),
-                        (mes, None, "variables_con_aviso", len(validacion["avisos"]))]
+                        (mes, None, "variables_faltantes", len(validacion["faltantes"])),
+                        (mes, None, "variables_con_aviso", len(validacion["avisos"])),
+                        (mes, None, "features_vacias", len(vacias)),
+                        (mes, None, "features_vacias_mes_conocido", len(vacias_conocido))]
                      + [(mes, estrategia, "envios", int(n)) for estrategia, n in envios.items()]
                      + medidas)
     # El dashboard se arma con la tabla de métricas ya completa, así que su tiempo no entra en segundos_total
@@ -89,7 +98,13 @@ def correr_mes(ruta_csv):
     anotar_procesado(mes, ingesta["sha256"], total)
 
     print(f"\n{mes} procesado en {total} s. Anuladas: {validacion['anuladas'] or 'ninguna'}. "
+          f"Faltantes, incluidas en las anuladas: {validacion['faltantes'] or 'ninguna'}. "
           f"Avisos: {validacion['avisos'] or 'ninguno'}", flush=True)
+    if vacias:
+        print(f"{len(vacias)} features vienen vacías en {mes}", flush=True)
+    if vacias_conocido:
+        print(f"ATENCIÓN: la probabilidad se calibró con {mes_conocido(mes)}, que tiene {len(vacias_conocido)} "
+              "features vacías. Los envíos no cambian: salen del score", flush=True)
     if total > LIMITE_SEGUNDOS:
         print(f"ATENCIÓN: pasó el límite de {LIMITE_SEGUNDOS // 60} minutos", flush=True)
 
