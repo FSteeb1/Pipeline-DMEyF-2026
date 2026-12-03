@@ -5,7 +5,8 @@ reciente con BAJA+3 conocido. Usa todas las bajas y una muestra de los CONTINUA,
 los pesos y la cantidad de árboles de la mejor prueba de la búsqueda (experimentos/optimizar.py).
 Si el modelo tiene `excluir_meses_con_criticas_anuladas`, los meses en que la validación anuló alguna de las
 `variables_criticas` de config.yaml no entran a la ventana, que se corre hacia atrás para seguir con 3 meses.
-Entrena un modelo por semilla, los guarda en modelos/<nombre>/<mes>/ y los anota en modelos/registro.csv.
+Entrena un modelo por semilla, cada uno con su propia muestra de CONTINUA, los guarda en modelos/<nombre>/<mes>/
+y los anota en modelos/registro.csv.
 correr_mes.py le pasa las features vacías del mes a puntuar para que entrene sin ellas; corrido solo
 (python -m pipeline.entrenamiento) usa todas.
 """
@@ -98,8 +99,8 @@ def pesos_por_clase(clase, pesos):
     return np.select([clase == c for c in pesos], list(pesos.values()), 1.0)
 
 
-def armar_datos(meses, columna_clase, muestra_continua, semilla):
-    """Features y clase de los meses pedidos, con todas las bajas y una muestra de los CONTINUA."""
+def armar_datos(meses, columna_clase):
+    """Features y clase de todos los clientes de los meses pedidos."""
     features = calcular_features(meses)
     with duckdb.connect() as con:
         clases = con.execute(f"""
@@ -117,7 +118,11 @@ def armar_datos(meses, columna_clase, muestra_continua, semilla):
         raise ErrorDeEntrenamiento(
             f"{sin_clase.sum()} clientes sin clase en {sorted(datos.loc[sin_clase, 'foto_mes'].unique())}: "
             "faltan procesar los meses posteriores")
+    return datos
 
+
+def muestrear(datos, muestra_continua, semilla):
+    """Todas las bajas y una muestra de los CONTINUA, sorteada con `semilla`."""
     sorteo = np.random.default_rng(semilla).random(len(datos))
     return datos[(datos["clase"] != "CONTINUA") | (sorteo < muestra_continua)]
 
@@ -146,29 +151,37 @@ def entrenar(mes, nombre, config=None, sin_features=()):
         params["num_threads"] = ajustes["hilos"]
 
     inicio = time.time()
-    # La muestra usa siempre la primera semilla, como la búsqueda: cambia solo el azar de LightGBM
-    datos = armar_datos(meses, ajustes["clase"], ajustes["muestra_continua"], SEMILLAS[0])
-    columnas = [c for c in datos.columns if c not in CLAVE + ["clase"] and c not in sin_features]
-    clase = datos["clase"].to_numpy()
-    dtrain = lgb.Dataset(datos[columnas], label=np.isin(clase, ["BAJA+2", *pesos]).astype(int),
-                         weight=pesos_por_clase(clase, pesos))
+    todos = armar_datos(meses, ajustes["clase"])
+    columnas = [c for c in todos.columns if c not in CLAVE + ["clase"] and c not in sin_features]
 
     carpeta = CARPETA_MODELOS / nombre / str(mes)
+    # scoring promedia todos los semilla_*.txt de la carpeta: se borran los de una corrida anterior, que
+    # pudo tener más semillas, para no promediar modelos viejos con los nuevos
+    for viejo in carpeta.glob("semilla_*.txt"):
+        viejo.unlink()
     archivos = []
+    filas = []
     for semilla in SEMILLAS[:ajustes["semillas"]]:
+        # Cada semilla sortea su propia muestra de CONTINUA: los modelos ven clientes distintos y el promedio
+        # cubre más negativos. La primera semilla repite la muestra de la búsqueda
+        datos = muestrear(todos, ajustes["muestra_continua"], semilla)
+        clase = datos["clase"].to_numpy()
+        dtrain = lgb.Dataset(datos[columnas], label=np.isin(clase, ["BAJA+2", *pesos]).astype(int),
+                             weight=pesos_por_clase(clase, pesos))
         modelo = lgb.train({**params, "seed": semilla}, dtrain, num_boost_round=arboles)
         archivo = carpeta / f"semilla_{semilla}.txt"
         guardar(lambda ruta: modelo.save_model(ruta), archivo)
         archivos.append(archivo)
+        filas.append(len(datos))
 
     segundos = round(time.time() - inicio)
     anotar_en_registro({
         "fecha": datetime.now().isoformat(timespec="seconds"), "modelo": nombre, "mes_a_predecir": mes,
-        "meses_entrena": " ".join(str(m) for m in meses), "filas": len(datos), "features": len(columnas),
+        "meses_entrena": " ".join(str(m) for m in meses), "filas": filas[0], "features": len(columnas),
         "features_sacadas": len(sin_features), "arboles": arboles, "semillas": len(archivos),
         "hiperparametros": ajustes["hiperparametros"], "prueba": prueba, "segundos": segundos,
         "carpeta": carpeta.as_posix()})
-    print(f"{nombre} para {mes}: {len(archivos)} modelos con {meses}, {len(datos)} filas, "
+    print(f"{nombre} para {mes}: {len(archivos)} modelos con {meses}, {filas[0]} filas por modelo, "
           f"{len(sin_features)} features vacías sacadas, {segundos} s", flush=True)
     return archivos
 

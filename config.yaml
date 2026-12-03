@@ -72,6 +72,20 @@ modelos:
     sacar_features_vacias: true
     excluir_meses_con_criticas_anuladas: true
 
+  # Prueba del 4-dic: el campeón con 5 semillas, cada una con su muestra de CONTINUA (experimentos/backtest.py).
+  # Nombre propio para no mezclar sus archivos de semillas con los de ponderado. Se borra después de decidir
+  ponderado_5_semillas:
+    nombre: Ponderado con 5 semillas
+    hiperparametros: experimentos/resultados/optimizacion_ponderado.json
+    clase: clase_extendida
+    meses_atras_desde: 5
+    meses_atras_hasta: 3
+    muestra_continua: 0.10
+    semillas: 5
+    hilos: 8
+    sacar_features_vacias: true
+    excluir_meses_con_criticas_anuladas: true
+
 # Cada estrategia combina un modelo y una regla que decide cuántos envíos hacer
 # (siempre a los de mayor score):
 #   proporcion: esa proporción de los clientes del mes
