@@ -13,6 +13,16 @@ modelos:
     semillas: 1
     # 0 usa todas las vCPU. Pendiente de medir (4, 7 u 8)
     hilos: 0
+  sin_baja3:
+    # Mejor prueba de su búsqueda: BAJA+1 con peso y BAJA+3 cuenta como CONTINUA
+    hiperparametros: experimentos/resultados/optimizacion_sin_baja3.json
+    clase: clase_ternaria
+    # Misma ventana y muestra que el ponderado, así la comparación mide solo el efecto de BAJA+3
+    meses_atras_desde: 5
+    meses_atras_hasta: 3
+    muestra_continua: 0.10
+    semillas: 1
+    hilos: 0
 
 # Cada estrategia combina un modelo y una regla que decide cuántos envíos hacer
 # (siempre a los de mayor score):
@@ -25,7 +35,10 @@ estrategias:
     modelo: ponderado
     regla: proporcion
     valor: 0.025
-  # sin_baja3_proporcion: se agrega cuando termine la búsqueda del modelo sin BAJA+3
+  sin_baja3_proporcion:
+    modelo: sin_baja3
+    regla: proporcion
+    valor: 0.025
 
 campeona: ponderado_proporcion
 

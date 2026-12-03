@@ -11,9 +11,11 @@ la ganancia de cada estrategia:
     los meses conocidos y no solo la de m-2.
 Nota: 201908 es el mes con que la búsqueda eligió los hiperparámetros, y de donde salió el 2,5%, así que ahí los
 resultados son optimistas. 201909 y 201910 son comparaciones limpias.
-Entrena con las funciones del pipeline (los modelos quedan en modelos/ponderado/<mes>/ y en el registro),
-pero no escribe en output/ ni en datos/. Guarda experimentos/resultados/backtest_2019.csv.
+El modelo se elige con --modelo (por defecto, ponderado) entre los de config.yaml.
+Entrena con las funciones del pipeline (los modelos quedan en modelos/<modelo>/<mes>/ y en el registro),
+pero no escribe en output/ ni en datos/. Guarda experimentos/resultados/backtest_2019_<modelo>.csv.
 """
+import argparse
 from pathlib import Path
 
 import numpy as np
@@ -27,11 +29,10 @@ from pipeline.ganancia import COSTO_ESTIMULO, GANANCIA_ACIERTO, ganancia_suaviza
 
 MESES_PRUEBA = [201908, 201909, 201910]
 MESES_ATRAS_EXTRA = [6, 7]   # meses conocidos anteriores a la ventana de entrenamiento (m-5 a m-3)
-MODELO = "ponderado"
 UMBRAL = 0.025
 PROPORCION = 0.025
 CLIENTES_POR_GRUPO = 2000
-RESULTADO = Path("experimentos/resultados/backtest_2019.csv")
+CARPETA_RESULTADOS = Path("experimentos/resultados")
 
 
 def atras(mes, meses):
@@ -51,10 +52,10 @@ def ganancia(tabla, envios):
     return aciertos * GANANCIA_ACIERTO - (envios - aciertos) * COSTO_ESTIMULO
 
 
-def probar_mes(mes, config):
+def probar_mes(mes, config, modelo):
     clientes_por_grupo = CLIENTES_POR_GRUPO
-    entrenar(mes, MODELO, config)
-    modelos = cargar_modelos(mes, MODELO)
+    entrenar(mes, modelo, config)
+    modelos = cargar_modelos(mes, modelo)
     conocidos = [atras(mes, 2)] + [atras(mes, meses) for meses in MESES_ATRAS_EXTRA]
     features = calcular_features([mes] + conocidos)
 
@@ -84,9 +85,15 @@ def probar_mes(mes, config):
 
 def main():
     config = leer_config()
-    resultados = pd.DataFrame([fila for mes in MESES_PRUEBA for fila in probar_mes(mes, config)])
-    RESULTADO.parent.mkdir(parents=True, exist_ok=True)
-    resultados.to_csv(RESULTADO, index=False)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--modelo", choices=list(config["modelos"]), default="ponderado")
+    modelo = parser.parse_args().modelo
+    resultado = CARPETA_RESULTADOS / f"backtest_2019_{modelo}.csv"
+
+    resultados = pd.DataFrame([fila for mes in MESES_PRUEBA for fila in probar_mes(mes, config, modelo)])
+    resultado.parent.mkdir(parents=True, exist_ok=True)
+    resultados.to_csv(resultado, index=False)
+    print(f"\nModelo {modelo}")
 
     tabla = resultados.pivot(index="estrategia", columns="mes", values="ganancia") / 1e6
     tabla["total"] = tabla.sum(axis=1)

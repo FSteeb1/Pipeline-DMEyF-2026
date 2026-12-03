@@ -35,7 +35,8 @@ def isotonica(score, es_baja2):
 
 def platt(score, es_baja2):
     # Sin regularización
-    modelo = LogisticRegression(C=np.inf).fit(log_odds(score).reshape(-1, 1), es_baja2)    return lambda nuevo: modelo.predict_proba(log_odds(nuevo).reshape(-1, 1))[:, 1]
+    modelo = LogisticRegression(C=np.inf).fit(log_odds(score).reshape(-1, 1), es_baja2)
+    return lambda nuevo: modelo.predict_proba(log_odds(nuevo).reshape(-1, 1))[:, 1]
 
 
 def calibrar(score, es_baja2, clientes_por_grupo):
@@ -44,6 +45,7 @@ def calibrar(score, es_baja2, clientes_por_grupo):
     return {"grupos": por_grupos(score, es_baja2, clientes_por_grupo),
             "isotonica": isotonica(score, es_baja2),
             "platt": platt(score, es_baja2)}
+
 
 def corregir_nivel(probabilidad, tasa_de_calibracion, tasa_objetivo):
     """Corre la probabilidad en escala log-odds para que su tasa base pase de una a otra."""
