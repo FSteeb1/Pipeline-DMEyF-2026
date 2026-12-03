@@ -1,7 +1,13 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "pipeline-dmeyf-2026"
 version = "0.1.0"
-requires-python = ">=3.11"
+# Probado con Python 3.14.4, el del venv de la imagen del curso en la VM
+requires-python = ">=3.14"
+# Las mismas versiones están en requirements.txt, que es lo que se instala en la VM
 dependencies = [
     "duckdb==1.5.5",
     "pandas==2.3.3",
@@ -12,3 +18,8 @@ dependencies = [
     "scikit-learn==1.9.1",
     "plotly==7.1.0",
 ]
+
+# Solo pipeline/ es un paquete. Sin esto, setuptools toma como paquetes también datos/, modelos/ y las
+# demás carpetas de la raíz, y la instalación con pip install . frena
+[tool.setuptools]
+packages = ["pipeline"]
