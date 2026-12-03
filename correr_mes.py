@@ -1,7 +1,7 @@
 """Procesa un mes de punta a punta: python correr_mes.py input/<yyyymm>.csv
 
 Etapas: ingesta; validación de datos; clases; features; entrenamiento, scoring y calibración de cada modelo;
-decisión de envíos; desempeño real de m-2, cuyas bajas ya se conocen; y métricas. Mide el tiempo de cada etapa. Si todas terminan, anota el mes en
+decisión de envíos; desempeño real de m-2, cuyas bajas ya se conocen; métricas; y dashboard. Mide el tiempo de cada etapa. Si todas terminan, anota el mes en
 datos/meses_procesados.csv; si una falla, frena y el mes se puede volver a correr.
 """
 import csv
@@ -9,6 +9,7 @@ import sys
 import time
 from datetime import datetime
 
+from pipeline.dashboard import armar_dashboard
 from pipeline.decision import decidir
 from pipeline.desempeno import medir
 from pipeline.entrenamiento import entrenar, leer_config
@@ -82,6 +83,9 @@ def correr_mes(ruta_csv):
                         (mes, None, "variables_con_aviso", len(validacion["avisos"]))]
                      + [(mes, estrategia, "envios", int(n)) for estrategia, n in envios.items()]
                      + medidas)
+    # El dashboard se arma con la tabla de métricas ya completa, así que su tiempo no entra en segundos_total
+    reloj.medir("dashboard", armar_dashboard)
+    total = reloj.total()
     anotar_procesado(mes, ingesta["sha256"], total)
 
     print(f"\n{mes} procesado en {total} s. Anuladas: {validacion['anuladas'] or 'ninguna'}. "

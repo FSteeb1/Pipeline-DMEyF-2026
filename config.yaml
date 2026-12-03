@@ -1,5 +1,7 @@
 modelos:
   ponderado:
+    # Nombre que muestra el dashboard
+    nombre: Ponderado
     # Mejor prueba de la búsqueda (experimentos/optimizar.py): hiperparámetros, pesos de
     # BAJA+1 y BAJA+3, cantidad de árboles y fijos (max_bin, bagging_freq)
     hiperparametros: experimentos/resultados/optimizacion_ponderado.json
@@ -14,6 +16,7 @@ modelos:
     # 0 usa todas las vCPU. Pendiente de medir (4, 7 u 8)
     hilos: 0
   sin_baja3:
+    nombre: Sin BAJA+3
     # Mejor prueba de su búsqueda: BAJA+1 con peso y BAJA+3 cuenta como CONTINUA
     hiperparametros: experimentos/resultados/optimizacion_sin_baja3.json
     clase: clase_ternaria

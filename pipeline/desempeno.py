@@ -2,8 +2,8 @@
 
 Cuando llega el mes m se conoce la BAJA+2 de m-2. Para ese mes calcula con lo que se guardó al procesarlo:
 - por estrategia: envíos, BAJA+2 acertadas y ganancia realizada;
-- por modelo: AUC, máximo de la curva de ganancia suavizada y sus envíos, y, para cada método de
-  calibración, cuántas BAJA+2 esperaba contra cuántas hubo;
+- por modelo: AUC, máximo de la curva de ganancia suavizada y sus envíos, y cuántas BAJA+2 esperaba
+  la probabilidad calibrada (la suma de las probabilidades), para comparar con cuántas hubo;
 - del mes: cuántas BAJA+2 hubo y la ganancia máxima posible (todas acertadas, sin envíos de más).
 Las filas van a la tabla de métricas (pipeline/reporte.py).
 Uso suelto, para meses ya procesados: python -m pipeline.desempeno <yyyymm medido> [...]
