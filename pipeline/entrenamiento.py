@@ -3,8 +3,8 @@
 Cuando llega el mes m, entrena con los meses m-5 a m-3 (configurable en config.yaml): m-3 es el más
 reciente con BAJA+3 conocido. Usa todas las bajas y una muestra de los CONTINUA, con los hiperparámetros,
 los pesos y la cantidad de árboles de la mejor prueba de la búsqueda (experimentos/optimizar.py).
-Si el modelo tiene `maximo_anuladas_para_entrenar`, los meses en que la validación anuló más variables que
-ese máximo no entran a la ventana, que se corre hacia atrás para seguir con 3 meses.
+Si el modelo tiene `excluir_meses_con_criticas_anuladas`, los meses en que la validación anuló alguna de las
+`variables_criticas` de config.yaml no entran a la ventana, que se corre hacia atrás para seguir con 3 meses.
 Entrena un modelo por semilla, los guarda en modelos/<nombre>/<mes>/ y los anota en modelos/registro.csv.
 correr_mes.py le pasa las features vacías del mes a puntuar para que entrene sin ellas; corrido solo
 (python -m pipeline.entrenamiento) usa todas.
@@ -24,7 +24,7 @@ import yaml
 from pipeline.features import calcular_features, periodo
 from pipeline.semillas import SEMILLAS
 from pipeline.target import CLASES
-from pipeline.validacion_datos import CARPETA_CALIDAD, guardar
+from pipeline.validacion_datos import CARPETA_CALIDAD, ESQUEMA, guardar, leer_esquema
 
 CONFIG = Path("config.yaml")
 CARPETA_MODELOS = Path("modelos")
@@ -47,12 +47,24 @@ def mes_de_periodo(numero):
     return anio * 100 + mes + 1
 
 
-def cantidad_de_anuladas(mes, carpeta_calidad=CARPETA_CALIDAD):
-    """Variables que la validación anuló en `mes`, por venir enteras en cero o por faltar en el archivo."""
+def leer_criticas(config):
+    """variables_criticas de config.yaml. Frena si alguna no está en el esquema: con un nombre mal escrito,
+    la regla no se cumpliría nunca y nadie se daría cuenta."""
+    criticas = config.get("variables_criticas", [])
+    desconocidas = sorted(set(criticas) - set(leer_esquema(ESQUEMA)))
+    if desconocidas:
+        raise ErrorDeEntrenamiento(f"variables_criticas que no están en el esquema: {desconocidas}")
+    return criticas
+
+
+def criticas_anuladas(mes, criticas, carpeta_calidad=CARPETA_CALIDAD):
+    """Variables críticas que la validación anuló en `mes`, por venir enteras en cero o por faltar en el archivo."""
     ruta = carpeta_calidad / f"{mes}.csv"
     if not ruta.exists():
         raise ErrorDeEntrenamiento(f"No existe {ruta}: {mes} no pasó por la validación")
-    return int((pd.read_csv(ruta)["accion"] == "anular").sum())
+    calidad = pd.read_csv(ruta)
+    anuladas = set(calidad.loc[calidad["accion"] == "anular", "variable"])
+    return [v for v in criticas if v in anuladas]
 
 
 def meses_de_entrenamiento(mes, desde, hasta, excluir=lambda m: False):
@@ -120,14 +132,15 @@ def anotar_en_registro(fila):
 def entrenar(mes, nombre, config=None, sin_features=()):
     """Entrena el modelo `nombre` de config.yaml para predecir `mes`. Devuelve las rutas de los modelos.
     sin_features: columnas que no se usan (las vacías del mes a puntuar, ver features.features_vacias)."""
-    ajustes = (config or leer_config())["modelos"][nombre]
-    maximo = ajustes.get("maximo_anuladas_para_entrenar")
+    config = config or leer_config()
+    ajustes = config["modelos"][nombre]
+    criticas = leer_criticas(config) if ajustes.get("excluir_meses_con_criticas_anuladas") else []
 
-    def con_muchas_anuladas(m):
-        return maximo is not None and cantidad_de_anuladas(m) > maximo
+    def con_criticas_anuladas(m):
+        return bool(criticas_anuladas(m, criticas)) if criticas else False
 
     meses = meses_de_entrenamiento(mes, ajustes["meses_atras_desde"], ajustes["meses_atras_hasta"],
-                                   con_muchas_anuladas)
+                                   con_criticas_anuladas)
     params, pesos, arboles, prueba = leer_hiperparametros(ajustes["hiperparametros"])
     if ajustes.get("hilos"):
         params["num_threads"] = ajustes["hilos"]

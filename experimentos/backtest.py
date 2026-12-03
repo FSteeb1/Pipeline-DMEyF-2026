@@ -16,7 +16,7 @@ todos los lags porque falta 2018, y los meses conocidos anteriores a 201901 se s
 variante varios_meses).
 El modelo se elige con --modelo (por defecto, ponderado) entre los de config.yaml. Si tiene
 sacar_features_vacias, entrena sin las features vacías del mes, como correr_mes.py; si tiene
-maximo_anuladas_para_entrenar, saltea los meses con más anuladas, como entrenar().
+excluir_meses_con_criticas_anuladas, saltea los meses con variables críticas anuladas, como entrenar().
 Entrena con las funciones del pipeline (los modelos quedan en modelos/<modelo>/<mes>/ y en el registro),
 pero no escribe en output/ ni en datos/. Guarda experimentos/resultados/backtest_2019_<modelo>_<meses>.csv,
 con los meses en el nombre para no pisar los resultados de corridas anteriores.

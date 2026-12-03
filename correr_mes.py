@@ -70,6 +70,8 @@ def correr_mes(ruta_csv):
     # Las del mes conocido solo se informan: afectan la calibración, no los envíos.
     vacias = features_vacias(features, mes)
     vacias_conocido = features_vacias(features, mes_conocido(mes))
+    # Alarma: variables críticas anuladas en el mes. Un mes así no entra al entrenamiento de los siguientes
+    criticas = [v for v in config.get("variables_criticas", []) if v in validacion["anuladas"]]
 
     predicciones = {}
     for modelo in sorted({e["modelo"] for e in config["estrategias"].values()}):
@@ -87,6 +89,7 @@ def correr_mes(ruta_csv):
                         (mes, None, "clientes", ingesta["clientes"]),
                         (mes, None, "variables_anuladas", len(validacion["anuladas"])),
                         (mes, None, "variables_faltantes", len(validacion["faltantes"])),
+                        (mes, None, "variables_criticas_anuladas", len(criticas)),
                         (mes, None, "variables_con_aviso", len(validacion["avisos"])),
                         (mes, None, "features_vacias", len(vacias)),
                         (mes, None, "features_vacias_mes_conocido", len(vacias_conocido))]
@@ -100,6 +103,9 @@ def correr_mes(ruta_csv):
     print(f"\n{mes} procesado en {total} s. Anuladas: {validacion['anuladas'] or 'ninguna'}. "
           f"Faltantes, incluidas en las anuladas: {validacion['faltantes'] or 'ninguna'}. "
           f"Avisos: {validacion['avisos'] or 'ninguno'}", flush=True)
+    if criticas:
+        print(f"ATENCIÓN: {mes} trae variables críticas anuladas: {criticas}. "
+              "No va a entrar al entrenamiento de los meses siguientes", flush=True)
     if vacias:
         print(f"{len(vacias)} features vienen vacías en {mes}", flush=True)
     if vacias_conocido:

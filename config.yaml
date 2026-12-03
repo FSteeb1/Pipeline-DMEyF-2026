@@ -1,3 +1,26 @@
+# Variables críticas: si la validación anula alguna en un mes (por venir entera en cero o por faltar
+# en el archivo), ese mes no entra al entrenamiento de los modelos con excluir_meses_con_criticas_anuladas.
+# Es una regla de negocio, definida por lo que significa cada variable: si el cliente usa el banco, si tiene
+# plata en él, si cobra el sueldo ahí y si usa sus tarjetas. No incluye rentabilidad ni márgenes, que son
+# cálculos del banco a partir de saldos, productos y comisiones.
+variables_criticas:
+  # Actividad
+  - ctrx_quarter
+  - active_quarter
+  - internet
+  - thomebanking
+  - chomebanking_transacciones
+  # Saldos
+  - mcuentas_saldo
+  # Sueldo
+  - cpayroll_trx
+  - mpayroll
+  # Tarjetas
+  - Visa_status
+  - Master_status
+  - mtarjeta_visa_consumo
+  - mtarjeta_master_consumo
+
 modelos:
   ponderado:
     # Nombre que muestra el dashboard
@@ -13,8 +36,14 @@ modelos:
     muestra_continua: 0.10
     # Cuántas semillas de pipeline/semillas.py; se promedian las probabilidades
     semillas: 1
-    # 0 usa todas las vCPU. Pendiente de medir (4, 7 u 8)
-    hilos: 0
+    # Medido el 3-dic: con 4, 7 y 8 hilos el entrenamiento tarda lo mismo (80-82 s)
+    hilos: 8
+    # Entrena sin las features que vienen en NULL para todos los clientes del mes a puntuar.
+    # Backtest 2019 (201906, 201907 y 201910): +1,1 M en la suma con proporción fija
+    sacar_features_vacias: true
+    # Los meses con alguna variable crítica anulada no entran a la ventana, que se corre hacia atrás
+    # para seguir con 3 meses. Regla de negocio: no se puede medir con 2019
+    excluir_meses_con_criticas_anuladas: true
   sin_baja3:
     nombre: Sin BAJA+3
     # Mejor prueba de su búsqueda: BAJA+1 con peso y BAJA+3 cuenta como CONTINUA
@@ -25,7 +54,9 @@ modelos:
     meses_atras_hasta: 3
     muestra_continua: 0.10
     semillas: 1
-    hilos: 0
+    hilos: 8
+    sacar_features_vacias: true
+    excluir_meses_con_criticas_anuladas: true
   # Candidato a retador, más distinto del campeón que sin_baja3: sin BAJA+3, ventana m-4 a m-2 (la clase
   # ternaria de m-2 ya se conoce al llegar m), max_bin 255 (en su búsqueda) y 5 semillas.
   # Su probabilidad se calibra en m-2, que está en su entrenamiento: no cambia los envíos, que salen del score
@@ -37,33 +68,9 @@ modelos:
     meses_atras_hasta: 2
     muestra_continua: 0.10
     semillas: 5
-    hilos: 0
-  # Variantes del ponderado para medir en 2019 dos reglas para meses con variables rotas
-  # (experimentos/backtest.py). correr_mes.py no las usa: solo entrena los modelos de las estrategias.
-  ponderado_sin_vacias:
-    nombre: Ponderado sin vacías
-    hiperparametros: experimentos/resultados/optimizacion_ponderado.json
-    clase: clase_extendida
-    meses_atras_desde: 5
-    meses_atras_hasta: 3
-    muestra_continua: 0.10
-    semillas: 1
-    hilos: 0
-    # Entrena sin las features que vienen en NULL para todos los clientes del mes a puntuar
+    hilos: 8
     sacar_features_vacias: true
-  ponderado_sin_meses_rotos:
-    nombre: Ponderado sin meses rotos
-    hiperparametros: experimentos/resultados/optimizacion_ponderado.json
-    clase: clase_extendida
-    meses_atras_desde: 5
-    meses_atras_hasta: 3
-    muestra_continua: 0.10
-    semillas: 1
-    hilos: 0
-    # No entrena con los meses en que la validación anuló más variables que este máximo; la ventana
-    # se corre hacia atrás para seguir con 3 meses. Sale de 2019: con 5 quedan afuera 201905 (7 anuladas)
-    # y 201910 (14), y no 201904 (2)
-    maximo_anuladas_para_entrenar: 5
+    excluir_meses_con_criticas_anuladas: true
 
 # Cada estrategia combina un modelo y una regla que decide cuántos envíos hacer
 # (siempre a los de mayor score):
