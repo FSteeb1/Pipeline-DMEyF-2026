@@ -3,9 +3,12 @@
 Modelos (--modelo):
 - ponderado: BAJA+2 positivo con peso 1; BAJA+1 y BAJA+3 positivos con un peso que también se busca.
 - sin_baja3: BAJA+2 positivo con peso 1; BAJA+1 positivo con un peso que se busca; BAJA+3 cuenta como CONTINUA.
-Entrena con 201903 a 201905 y elige por el AUC de 201908 contra BAJA+2. No entrena con junio porque saber
-si un cliente de junio es BAJA+3 requiere mirar septiembre, posterior al mes de validación. El modelo sin BAJA+3
-usa los mismos meses, así la comparación entre los dos aísla el efecto de BAJA+3.
+- sin_baja3_reciente: como sin_baja3, pero con la ventana un mes más reciente y max_bin 255.
+Los dos primeros entrenan con 201903 a 201905 y eligen por el AUC de 201908 contra BAJA+2. No entrenan con junio
+porque saber si un cliente de junio es BAJA+3 requiere mirar septiembre, posterior al mes de validación. El modelo
+sin BAJA+3 usa los mismos meses, así la comparación entre los dos aísla el efecto de BAJA+3.
+sin_baja3_reciente entrena con 201904 a 201906: no usa BAJA+3, y la clase ternaria de junio (m-2 para 201908)
+ya se conoce en agosto. Es el esquema m-4 a m-2 de producción.
 Para ir más rápido entrena con todas las bajas y una muestra de los CONTINUA.
 Si se corta, al volver a correrlo sigue desde la última prueba terminada.
 """
@@ -32,10 +35,14 @@ BASE_OPTUNA = Path("datos/optuna.db")
 CARPETA_RESULTADOS = Path("experimentos/resultados")
 FIJOS = {"objective": "binary", "metric": "auc", "bagging_freq": 1, "max_bin": 31,
          "feature_pre_filter": False, "verbose": -1, "seed": SEMILLAS[0]}
-# Para cada modelo: con qué columna de clase entrena y a qué clases, además de BAJA+2, se les busca un peso
+# Para cada modelo: con qué columna de clase entrena, a qué clases, además de BAJA+2, se les busca un peso,
+# con qué meses entrena y qué fijos cambian
 MODELOS = {
-    "ponderado": {"clase": "clase_extendida", "con_peso": ["BAJA+1", "BAJA+3"]},
-    "sin_baja3": {"clase": "clase_ternaria", "con_peso": ["BAJA+1"]},
+    "ponderado": {"clase": "clase_extendida", "con_peso": ["BAJA+1", "BAJA+3"], "meses_entrena": MESES_ENTRENA},
+    "sin_baja3": {"clase": "clase_ternaria", "con_peso": ["BAJA+1"], "meses_entrena": MESES_ENTRENA},
+    # Retador con más diferencias respecto del campeón: ventana más reciente y max_bin por defecto de LightGBM
+    "sin_baja3_reciente": {"clase": "clase_ternaria", "con_peso": ["BAJA+1"],
+                           "meses_entrena": [201904, 201905, 201906], "fijos": {"max_bin": 255}},
 }
 
 
@@ -44,14 +51,14 @@ def nombre_del_peso(clase):
     return "peso_" + clase.lower().replace("+", "")
 
 
-def armar_datos(columna_clase):
+def armar_datos(columna_clase, meses_entrena):
     """Features y clase de los meses de entrenamiento y validación."""
-    features = calcular_features(MESES_ENTRENA + [MES_VALIDA])
+    features = calcular_features(meses_entrena + [MES_VALIDA])
     clases = duckdb.sql(f"SELECT * FROM read_parquet('{CLASES.as_posix()}')").df()
     datos = features.merge(clases, on=["numero_de_cliente", "foto_mes"], how="left")
     columnas = [c for c in features.columns if c not in ("numero_de_cliente", "foto_mes")]
 
-    entrena = datos[datos["foto_mes"].isin(MESES_ENTRENA)]
+    entrena = datos[datos["foto_mes"].isin(meses_entrena)]
     sorteo = np.random.default_rng(SEMILLAS[0]).random(len(entrena))
     entrena = entrena[(entrena[columna_clase] != "CONTINUA") | (sorteo < MUESTRA_CONTINUA)]
     valida = datos[datos["foto_mes"] == MES_VALIDA]
@@ -65,13 +72,16 @@ def main():
     argumentos = parser.parse_args()
     nombre, total = argumentos.modelo, argumentos.trials
     columna_clase, con_peso = MODELOS[nombre]["clase"], MODELOS[nombre]["con_peso"]
+    meses_entrena = MODELOS[nombre]["meses_entrena"]
+    fijos = {**FIJOS, **MODELOS[nombre].get("fijos", {})}
     resultado = CARPETA_RESULTADOS / f"optimizacion_{nombre}.json"          # la mejor prueba
     pruebas = CARPETA_RESULTADOS / f"optimizacion_{nombre}_pruebas.csv"     # todas las pruebas
 
     inicio = time.time()
-    entrena, valida, columnas = armar_datos(columna_clase)
+    entrena, valida, columnas = armar_datos(columna_clase, meses_entrena)
     print(f"Modelo {nombre}. Datos en {time.time() - inicio:.0f} s: {len(entrena)} filas para entrenar, "
-          f"{len(valida)} para validar, {len(columnas)} features", flush=True)
+          f"{len(valida)} para validar, {len(columnas)} features. Entrena con {meses_entrena}, "
+          f"max_bin {fijos['max_bin']}", flush=True)
 
     clase = entrena[columna_clase].to_numpy()
     positivo = np.isin(clase, ["BAJA+2"] + con_peso).astype(int)
@@ -81,7 +91,7 @@ def main():
     baja2_valida = (valida["clase_ternaria"] == "BAJA+2").to_numpy()
 
     def objetivo(trial):
-        params = {**FIJOS,
+        params = {**fijos,
                   "num_leaves": trial.suggest_int("num_leaves", 8, 1024, log=True),
                   "learning_rate": trial.suggest_float("learning_rate", 0.005, 0.3, log=True),
                   "min_data_in_leaf": trial.suggest_int("min_data_in_leaf", 10, 3000, log=True),
@@ -118,8 +128,8 @@ def main():
             "modelo": nombre, "clase": columna_clase,
             "auc_validacion": mejor.value, "params": mejor.params, "arboles": mejor.user_attrs["arboles"],
             "prueba": mejor.number, "pruebas_terminadas": len(estudio.trials),
-            "meses_entrena": MESES_ENTRENA, "mes_valida": MES_VALIDA, "muestra_continua": MUESTRA_CONTINUA,
-            "fijos": FIJOS}, indent=2))
+            "meses_entrena": meses_entrena, "mes_valida": MES_VALIDA, "muestra_continua": MUESTRA_CONTINUA,
+            "fijos": fijos}, indent=2))
         estudio.trials_dataframe().to_csv(pruebas, index=False)
         ganancia = trial.user_attrs.get("ganancia")
         texto = f", ganancia {ganancia / 1e6:.1f} M con {trial.user_attrs['envios']} envíos" if ganancia else ""

@@ -26,6 +26,18 @@ modelos:
     muestra_continua: 0.10
     semillas: 1
     hilos: 0
+  # Candidato a retador, más distinto del campeón que sin_baja3: sin BAJA+3, ventana m-4 a m-2 (la clase
+  # ternaria de m-2 ya se conoce al llegar m), max_bin 255 (en su búsqueda) y 5 semillas.
+  # Su probabilidad se calibra en m-2, que está en su entrenamiento: no cambia los envíos, que salen del score
+  sin_baja3_reciente:
+    nombre: Sin BAJA+3 reciente
+    hiperparametros: experimentos/resultados/optimizacion_sin_baja3_reciente.json
+    clase: clase_ternaria
+    meses_atras_desde: 4
+    meses_atras_hasta: 2
+    muestra_continua: 0.10
+    semillas: 5
+    hilos: 0
   # Variantes del ponderado para medir en 2019 dos reglas para meses con variables rotas
   # (experimentos/backtest.py). correr_mes.py no las usa: solo entrena los modelos de las estrategias.
   ponderado_sin_vacias:
