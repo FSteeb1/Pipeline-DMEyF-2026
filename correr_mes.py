@@ -1,10 +1,13 @@
 """Procesa un mes de punta a punta: python correr_mes.py input/<yyyymm>.csv
 
 Etapas: ingesta; validación de datos; clases; features; entrenamiento, scoring y calibración de cada modelo;
-decisión de envíos; desempeño real de m-2, cuyas bajas ya se conocen; métricas; y dashboard. Mide el tiempo de cada etapa. Si todas terminan, anota el mes en
-datos/meses_procesados.csv; si una falla, frena y el mes se puede volver a correr.
+decisión de envíos; desempeño real de m-2, cuyas bajas ya se conocen; métricas; y dashboard. Mide el tiempo de cada etapa.
+Si todas las etapas hasta las métricas terminan, anota el mes en datos/meses_procesados.csv; si una falla, frena y
+el mes se puede volver a correr. El dashboard va después de anotar el mes: si falla, la salida ya está lista.
+Antes de empezar avisa si hay otros procesos usando CPU.
 """
 import csv
+import os
 import sys
 import time
 from datetime import datetime
@@ -21,6 +24,8 @@ from pipeline.target import calcular_clases
 from pipeline.validacion_datos import validar
 
 LIMITE_SEGUNDOS = 15 * 60
+# Carga del último minuto a partir de la cual se avisa: con la VM libre está cerca de 0
+CARGA_QUE_AVISA = 1.0
 
 
 class Cronometro:
@@ -46,6 +51,18 @@ class Cronometro:
         return round(time.time() - self.inicio)
 
 
+def avisar_si_hay_carga():
+    """Avisa, sin frenar, si antes de empezar ya hay procesos usando CPU: LightGBM se reparte los núcleos con
+    ellos y puede tardar mucho más. En Windows no se puede medir y no hace nada."""
+    if not hasattr(os, "getloadavg"):
+        return
+    carga = os.getloadavg()[0]
+    if carga > CARGA_QUE_AVISA:
+        print(f"ATENCIÓN: antes de empezar, la carga de CPU del último minuto es {carga:.1f}. Revisar con top qué "
+              "proceso la usa. El escritorio remoto ya hizo a LightGBM unas 20 veces más lento: "
+              "sudo systemctl stop gnome-remote-desktop", flush=True)
+
+
 def anotar_procesado(mes, sha256, segundos):
     nuevo = not MESES_PROCESADOS.exists()
     with open(MESES_PROCESADOS, "a", newline="", encoding="utf-8") as archivo:
@@ -56,6 +73,7 @@ def anotar_procesado(mes, sha256, segundos):
 
 
 def correr_mes(ruta_csv):
+    avisar_si_hay_carga()
     config = leer_config()
     reloj = Cronometro()
 
@@ -95,10 +113,14 @@ def correr_mes(ruta_csv):
                         (mes, None, "features_vacias_mes_conocido", len(vacias_conocido))]
                      + [(mes, estrategia, "envios", int(n)) for estrategia, n in envios.items()]
                      + medidas)
-    # El dashboard se arma con la tabla de métricas ya completa, así que su tiempo no entra en segundos_total
-    reloj.medir("dashboard", armar_dashboard)
-    total = reloj.total()
+    # El mes se anota antes del dashboard: si el dashboard falla, la salida ya está lista y no hay que reprocesar
     anotar_procesado(mes, ingesta["sha256"], total)
+    try:
+        armar_dashboard()
+    except Exception as error:
+        print(f"\nEl mes quedó procesado y output/churn_{mes}.csv está listo, pero el dashboard falló: {error!r}. "
+              "Para rearmarlo: python -m pipeline.dashboard", flush=True)
+    total = reloj.total()
 
     print(f"\n{mes} procesado en {total} s. Anuladas: {validacion['anuladas'] or 'ninguna'}. "
           f"Faltantes, incluidas en las anuladas: {validacion['faltantes'] or 'ninguna'}. "
