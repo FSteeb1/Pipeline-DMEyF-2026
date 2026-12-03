@@ -29,14 +29,24 @@ def variables_base(ruta_esquema=ESQUEMA):
     return [v for v in leer_esquema(ruta_esquema) if v not in EXCLUIDAS]
 
 
+def vacia_en_el_mes(columna):
+    """Verdadero si `columna` viene en NULL para todos los clientes del mes (anulada o faltante)."""
+    return f'count("{columna}") OVER (PARTITION BY foto_mes) = 0'
+
+
 def sumar_tarjetas():
-    """Suma de Visa y Master. Si el cliente no tiene ninguna de las dos, queda NULL."""
-    sumas = [f"""CASE WHEN "Visa_{c}" IS NULL AND "Master_{c}" IS NULL THEN NULL
+    """Suma de Visa y Master. Si el cliente no tiene ninguna de las dos, queda NULL.
+    Si uno de los dos componentes viene vacío para todo el mes, la suma también queda NULL: tomarlo como
+    cero daría solo la otra tarjeta, un valor falso que el modelo no distinguiría de uno real."""
+    sumas = [f"""CASE WHEN {vacia_en_el_mes(f"Visa_{c}")} OR {vacia_en_el_mes(f"Master_{c}")} THEN NULL
+                      WHEN "Visa_{c}" IS NULL AND "Master_{c}" IS NULL THEN NULL
                       ELSE coalesce("Visa_{c}", 0) + coalesce("Master_{c}", 0) END AS "tarjetas_{c}" """
              for c in TARJETAS]
-    sumas.append("""(coalesce("Visa_msaldototal", 0) + coalesce("Master_msaldototal", 0))
-                    / nullif(coalesce("Visa_mlimitecompra", 0) + coalesce("Master_mlimitecompra", 0), 0)
-                    AS tarjetas_saldo_sobre_limite""")
+    componentes = ["Visa_msaldototal", "Master_msaldototal", "Visa_mlimitecompra", "Master_mlimitecompra"]
+    sumas.append(f"""CASE WHEN {" OR ".join(vacia_en_el_mes(c) for c in componentes)} THEN NULL
+                     ELSE (coalesce("Visa_msaldototal", 0) + coalesce("Master_msaldototal", 0))
+                          / nullif(coalesce("Visa_mlimitecompra", 0) + coalesce("Master_mlimitecompra", 0), 0)
+                     END AS tarjetas_saldo_sobre_limite""")
     return sumas
 
 
