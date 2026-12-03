@@ -1,0 +1,32 @@
+{
+  "modelo": "sin_baja3",
+  "clase": "clase_ternaria",
+  "auc_validacion": 0.9123813117943205,
+  "params": {
+    "num_leaves": 148,
+    "learning_rate": 0.0089801262470853,
+    "min_data_in_leaf": 116,
+    "feature_fraction": 0.9841198794944152,
+    "bagging_fraction": 0.5311126946437967,
+    "peso_baja1": 0.17468834200781597
+  },
+  "arboles": 926,
+  "prueba": 161,
+  "pruebas_terminadas": 200,
+  "meses_entrena": [
+    201903,
+    201904,
+    201905
+  ],
+  "mes_valida": 201908,
+  "muestra_continua": 0.1,
+  "fijos": {
+    "objective": "binary",
+    "metric": "auc",
+    "bagging_freq": 1,
+    "max_bin": 31,
+    "feature_pre_filter": false,
+    "verbose": -1,
+    "seed": 130399
+  }
+}
