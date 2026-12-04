@@ -6,8 +6,8 @@ Paso 2: entrena la segunda etapa con todas las variables en la franja de 201906 
 CANTIDAD que más usa. La lista sale solo de esos dos meses y se guarda en experimentos/resultados/.
 Paso 3: con esa lista, para 201909 entrena con la franja de 201906 y 201907, y para 201910 con 201907 y 201908 (m-3 y
 m-2, como haría el pipeline), reordena la franja del mes y compara la ganancia con proporción fija (2,5%) contra el
-campeón sin reordenar. Las variables de la lista que vienen vacías en el mes a puntuar no se usan ese mes, como en el
-pipeline.
+campeón sin reordenar. En los dos pasos se sacan las variables que vienen vacías en alguno de los meses que se usan
+(los de entrenamiento y el mes a puntuar): dentro de la franja distinguirían un mes de otro, no a un cliente de otro.
 Criterio, fijado antes de correr: si la suma de 201909 y 201910 gana más de 6 M, la segunda etapa pasa a ser la
 campeona; entre -6 y +6 M queda como estrategia para seguir en 2020; si pierde más de 6 M, se descarta.
 
@@ -18,9 +18,9 @@ from pathlib import Path
 
 import pandas as pd
 
-from pipeline.features import calcular_features, features_vacias
+from pipeline.features import calcular_features
 from pipeline.ganancia import COSTO_ESTIMULO, GANANCIA_ACIERTO
-from pipeline.segunda_etapa import NO_SON_VARIABLES, entrenar, filas_para_entrenar, importancia, reordenar
+from pipeline.segunda_etapa import NO_SON_VARIABLES, entrenar, filas_para_entrenar, importancia, reordenar, sin_vacias
 from pipeline.semillas import SEMILLAS
 
 CARPETA_SCORES = Path("datos/scores_fuera_de_muestra")
@@ -54,7 +54,8 @@ def main():
 
     # Paso 2: la lista fija de variables
     filas = filas_para_entrenar([tablas[m] for m in MESES_DE_LA_LISTA], FRANJA)
-    todas = [c for c in filas.columns if c not in NO_SON_VARIABLES]
+    todas = sin_vacias([c for c in filas.columns if c not in NO_SON_VARIABLES],
+                       [tablas[m] for m in MESES_DE_LA_LISTA])
     modelos, _ = entrenar(filas, todas, SEMILLAS_ETAPA)
     usadas = importancia(modelos)
     lista = usadas.head(CANTIDAD).index.tolist()
@@ -68,8 +69,7 @@ def main():
     # Paso 3: backtest
     resultados = []
     for mes, entrena in PRUEBAS.items():
-        vacias = set(features_vacias(tablas[mes], mes))
-        variables = [v for v in lista if v not in vacias]
+        variables = sin_vacias(lista, [tablas[m] for m in entrena + [mes]])
         filas = filas_para_entrenar([tablas[m] for m in entrena], FRANJA)
         modelos, calibracion = entrenar(filas, variables, SEMILLAS_ETAPA)
         reordenada = reordenar(tablas[mes], modelos, calibracion, variables, FRANJA)

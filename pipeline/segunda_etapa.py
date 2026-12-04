@@ -11,6 +11,8 @@ import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
 
+from pipeline.features import features_vacias
+
 # Modelo chico y muy regularizado: la franja de dos meses son unas 9.000 filas con unas 250 BAJA+2
 PARAMETROS = {"objective": "binary", "learning_rate": 0.03, "num_leaves": 4, "min_data_in_leaf": 200,
               "feature_fraction": 0.3, "lambda_l2": 20.0, "max_bin": 63, "verbosity": -1}
@@ -35,6 +37,16 @@ def puestos(tabla):
 def en_franja(tabla, franja):
     puesto = puestos(tabla)
     return (puesto > franja[0]) & (puesto <= franja[1])
+
+
+def sin_vacias(variables, tablas):
+    """Saca las variables que vienen en NULL para todos los clientes de alguno de los meses (por ejemplo, el lag de
+    una variable anulada). Dentro de la franja, una feature así distingue un mes de otro, no a un cliente de otro, y
+    el modelo aprendería la diferencia de tasa entre meses."""
+    vacias = set()
+    for tabla in tablas:
+        vacias.update(features_vacias(tabla, int(tabla["foto_mes"].iloc[0])))
+    return [v for v in variables if v not in vacias]
 
 
 def filas_para_entrenar(tablas, franja):
