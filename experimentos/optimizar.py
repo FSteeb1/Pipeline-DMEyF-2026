@@ -4,6 +4,9 @@ Modelos (--modelo):
 - ponderado: BAJA+2 positivo con peso 1; BAJA+1 y BAJA+3 positivos con un peso que también se busca.
 - sin_baja3: BAJA+2 positivo con peso 1; BAJA+1 positivo con un peso que se busca; BAJA+3 cuenta como CONTINUA.
 - sin_baja3_reciente: como sin_baja3, pero con la ventana un mes más reciente y max_bin 255.
+- solo_baja2: solo BAJA+2 como positivo, con árboles de otra escala (muchas hojas, learning rate bajo, hojas con
+  muchos clientes y regularización) y la mitad de los CONTINUA, para que esas hojas tengan con qué llenarse.
+Las features son las mismas que usa el modelo en el pipeline (columnas_del_modelo, según config.yaml).
 Los dos primeros entrenan con 201903 a 201905 y eligen por el AUC de 201908 contra BAJA+2. No entrenan con junio
 porque saber si un cliente de junio es BAJA+3 requiere mirar septiembre, posterior al mes de validación. El modelo
 sin BAJA+3 usa los mismos meses, así la comparación entre los dos aísla el efecto de BAJA+3.
@@ -22,7 +25,7 @@ import lightgbm as lgb
 import numpy as np
 import optuna
 
-from pipeline.entrenamiento import pesos_por_clase
+from pipeline.entrenamiento import columnas_del_modelo, leer_config, pesos_por_clase
 from pipeline.features import calcular_features
 from pipeline.ganancia import ganancia_suavizada
 from pipeline.semillas import SEMILLAS
@@ -43,7 +46,19 @@ MODELOS = {
     # Retador con más diferencias respecto del campeón: ventana más reciente y max_bin por defecto de LightGBM
     "sin_baja3_reciente": {"clase": "clase_ternaria", "con_peso": ["BAJA+1"],
                            "meses_entrena": [201904, 201905, 201906], "fijos": {"max_bin": 255}},
+    # Candidato a competidor: solo BAJA+2, con hiperparámetros de otra escala (la referencia de la Primera Competencia
+    # usaba ~1.700 hojas, learning rate 0,02, min_data_in_leaf de 1.000 a 4.000 con todos los CONTINUA)
+    "solo_baja2": {"clase": "clase_ternaria", "con_peso": [], "meses_entrena": [201904, 201905, 201906],
+                   "muestra": 0.5,
+                   "espacio": {"num_leaves": (256, 2048, True), "learning_rate": (0.01, 0.05, True),
+                               "min_data_in_leaf": (200, 3000, True), "feature_fraction": (0.1, 0.5, False),
+                               "bagging_fraction": (0.5, 0.95, False), "lambda_l1": (0.1, 10.0, True),
+                               "lambda_l2": (0.1, 20.0, True), "min_gain_to_split": (0.0, 1.0, False)}},
 }
+# Espacio de búsqueda por defecto: (mínimo, máximo, escala logarítmica)
+ESPACIO = {"num_leaves": (8, 1024, True), "learning_rate": (0.005, 0.3, True), "min_data_in_leaf": (10, 3000, True),
+           "feature_fraction": (0.1, 1.0, False), "bagging_fraction": (0.2, 1.0, False)}
+ENTEROS = {"num_leaves", "min_data_in_leaf"}
 
 
 def nombre_del_peso(clase):
@@ -51,16 +66,17 @@ def nombre_del_peso(clase):
     return "peso_" + clase.lower().replace("+", "")
 
 
-def armar_datos(columna_clase, meses_entrena):
+def armar_datos(columna_clase, meses_entrena, muestra, ajustes):
     """Features y clase de los meses de entrenamiento y validación."""
     features = calcular_features(meses_entrena + [MES_VALIDA])
     clases = duckdb.sql(f"SELECT * FROM read_parquet('{CLASES.as_posix()}')").df()
     datos = features.merge(clases, on=["numero_de_cliente", "foto_mes"], how="left")
-    columnas = [c for c in features.columns if c not in ("numero_de_cliente", "foto_mes")]
+    columnas = columnas_del_modelo([c for c in features.columns if c not in ("numero_de_cliente", "foto_mes")],
+                                   ajustes)
 
     entrena = datos[datos["foto_mes"].isin(meses_entrena)]
     sorteo = np.random.default_rng(SEMILLAS[0]).random(len(entrena))
-    entrena = entrena[(entrena[columna_clase] != "CONTINUA") | (sorteo < MUESTRA_CONTINUA)]
+    entrena = entrena[(entrena[columna_clase] != "CONTINUA") | (sorteo < muestra)]
     valida = datos[datos["foto_mes"] == MES_VALIDA]
     return entrena, valida, columnas
 
@@ -74,11 +90,15 @@ def main():
     columna_clase, con_peso = MODELOS[nombre]["clase"], MODELOS[nombre]["con_peso"]
     meses_entrena = MODELOS[nombre]["meses_entrena"]
     fijos = {**FIJOS, **MODELOS[nombre].get("fijos", {})}
+    muestra = MODELOS[nombre].get("muestra", MUESTRA_CONTINUA)
+    espacio = MODELOS[nombre].get("espacio", ESPACIO)
+    # Si el modelo está en config.yaml, la búsqueda usa sus mismas reglas de features
+    ajustes = leer_config()["modelos"].get(nombre, {})
     resultado = CARPETA_RESULTADOS / f"optimizacion_{nombre}.json"          # la mejor prueba
     pruebas = CARPETA_RESULTADOS / f"optimizacion_{nombre}_pruebas.csv"     # todas las pruebas
 
     inicio = time.time()
-    entrena, valida, columnas = armar_datos(columna_clase, meses_entrena)
+    entrena, valida, columnas = armar_datos(columna_clase, meses_entrena, muestra, ajustes)
     print(f"Modelo {nombre}. Datos en {time.time() - inicio:.0f} s: {len(entrena)} filas para entrenar, "
           f"{len(valida)} para validar, {len(columnas)} features. Entrena con {meses_entrena}, "
           f"max_bin {fijos['max_bin']}", flush=True)
@@ -91,12 +111,10 @@ def main():
     baja2_valida = (valida["clase_ternaria"] == "BAJA+2").to_numpy()
 
     def objetivo(trial):
-        params = {**fijos,
-                  "num_leaves": trial.suggest_int("num_leaves", 8, 1024, log=True),
-                  "learning_rate": trial.suggest_float("learning_rate", 0.005, 0.3, log=True),
-                  "min_data_in_leaf": trial.suggest_int("min_data_in_leaf", 10, 3000, log=True),
-                  "feature_fraction": trial.suggest_float("feature_fraction", 0.1, 1.0),
-                  "bagging_fraction": trial.suggest_float("bagging_fraction", 0.2, 1.0)}
+        params = {**fijos}
+        for nombre_param, (minimo, maximo, log) in espacio.items():
+            sugerir = trial.suggest_int if nombre_param in ENTEROS else trial.suggest_float
+            params[nombre_param] = sugerir(nombre_param, minimo, maximo, log=log)
         pesos = {c: trial.suggest_float(nombre_del_peso(c), 0.0, 1.0) for c in con_peso}
         dtrain.set_weight(pesos_por_clase(clase, pesos))
         comienzo = time.time()
@@ -128,7 +146,7 @@ def main():
             "modelo": nombre, "clase": columna_clase,
             "auc_validacion": mejor.value, "params": mejor.params, "arboles": mejor.user_attrs["arboles"],
             "prueba": mejor.number, "pruebas_terminadas": len(estudio.trials),
-            "meses_entrena": meses_entrena, "mes_valida": MES_VALIDA, "muestra_continua": MUESTRA_CONTINUA,
+            "meses_entrena": meses_entrena, "mes_valida": MES_VALIDA, "muestra_continua": muestra,
             "fijos": fijos}, indent=2))
         estudio.trials_dataframe().to_csv(pruebas, index=False)
         ganancia = trial.user_attrs.get("ganancia")

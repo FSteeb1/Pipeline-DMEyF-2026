@@ -156,6 +156,38 @@ modelos:
       - ctrx_quarter_razon_maximo4
 
 
+  # Candidato a competidor (4-dic): solo BAJA+2 con hiperparámetros de otra escala, de su propia búsqueda
+  # (experimentos/optimizar.py --modelo solo_baja2). Todavía no está en las estrategias: primero el backtest
+  solo_baja2:
+    nombre: Solo BAJA+2
+    hiperparametros: experimentos/resultados/optimizacion_solo_baja2.json
+    clase: clase_ternaria
+    meses_atras_desde: 4
+    meses_atras_hasta: 2
+    # Con hojas de cientos o miles de clientes hace falta más negativos: la mitad de los CONTINUA
+    muestra_continua: 0.5
+    # Más lento por semilla que los otros modelos; la cantidad se ajusta con el tiempo medido
+    semillas: 3
+    hilos: 8
+    sacar_features_vacias: true
+    excluir_meses_con_criticas_anuladas: true
+    sacar_derivadas_de_fechas: true
+  # Prueba del 4-dic: el competidor con limpieza de CONTINUA dudosos (experimentos/backtest.py). Se borra después
+  sin_baja3_reciente_limpio:
+    nombre: Sin BAJA+3 reciente con limpieza
+    hiperparametros: experimentos/resultados/optimizacion_sin_baja3_reciente.json
+    clase: clase_ternaria
+    meses_atras_desde: 4
+    meses_atras_hasta: 2
+    muestra_continua: 0.10
+    semillas: 10
+    hilos: 8
+    sacar_features_vacias: true
+    excluir_meses_con_criticas_anuladas: true
+    sacar_derivadas_de_fechas: true
+    # Saca los CONTINUA que un modelo que no los vio considera bajas con probabilidad mayor a este valor
+    limpiar_continua: 0.5
+
 # Historia curada (pipeline/features.py): razones contra el promedio de 3 meses, el máximo de 4 y toda la historia, y
 # máximo y rango de 6 meses. Son las variables de mayor importancia del ponderado de 201910, sin las fechas, las
 # banderas y la edad y la antigüedad, que crecen solas. Las usa el campeón (historia_curada: true); se calculan para
