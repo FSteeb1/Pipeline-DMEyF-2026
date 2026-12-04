@@ -22,6 +22,24 @@ class ErrorDeDecision(Exception):
     pass
 
 
+def controlar_salida(salida, clientes):
+    """Frena antes de escribir la salida si no cumple lo que pide la consigna: las tres columnas, un cliente por
+    fila y todos los clientes del mes, enviar en 0 o 1 y la probabilidad entre 0 y 1."""
+    problemas = []
+    if list(salida.columns) != ["numero_de_cliente", "probabilidad", "enviar"]:
+        problemas.append(f"columnas {list(salida.columns)}")
+    if salida["numero_de_cliente"].duplicated().any():
+        problemas.append(f"{int(salida['numero_de_cliente'].duplicated().sum())} clientes repetidos")
+    if len(salida) != clientes:
+        problemas.append(f"{len(salida)} filas para {clientes} clientes")
+    if not salida["enviar"].isin([0, 1]).all():
+        problemas.append("valores de enviar distintos de 0 y 1")
+    if salida["probabilidad"].isna().any() or not salida["probabilidad"].between(0, 1).all():
+        problemas.append("probabilidades vacías o fuera de 0 a 1")
+    if problemas:
+        raise ErrorDeDecision("La salida no cumple el formato: " + "; ".join(problemas))
+
+
 def cantidad_de_envios(estrategia, clientes):
     regla, valor = estrategia["regla"], estrategia["valor"]
     if regla == "cantidad":
@@ -62,6 +80,7 @@ def decidir(mes, predicciones_por_modelo, config):
     del_campeon = predicciones_por_modelo[estrategias[campeona]["modelo"]]
     salida = pd.DataFrame({"numero_de_cliente": del_campeon["numero_de_cliente"],
                            "probabilidad": del_campeon["probabilidad"], "enviar": enviar[campeona]})
+    controlar_salida(salida, len(del_campeon))
     guardar(lambda ruta: salida.to_csv(ruta, index=False), CARPETA_SALIDA / f"churn_{mes}.csv")
     print(f"Envíos de {mes}: " + ", ".join(f"{e} {int(m.sum())}" for e, m in enviar.items())
           + f". Campeona: {campeona}", flush=True)
