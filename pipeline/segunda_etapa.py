@@ -26,7 +26,7 @@ PARAMETROS = {"objective": "binary", "learning_rate": 0.03, "num_leaves": 4, "mi
 RONDAS = 100
 NO_SON_VARIABLES = ["numero_de_cliente", "foto_mes", "score", "clase_ternaria"]
 # El pipeline arranca en 202001: para entrenar en 202001 a 202003 faltan los scores guardados de 201910 a 201912.
-# Se toman los que guardó experimentos/franja_dudosa.py, del mismo campeón y también fuera de muestra
+# Se toman los que guardó experimentos/franja_dudosa.py en una subcarpeta por modelo, también fuera de muestra
 CARPETA_RESPALDO = Path("datos/scores_fuera_de_muestra")
 
 
@@ -110,7 +110,7 @@ def reordenar(tabla, modelos, calibracion, variables, franja):
 def score_guardado(mes, modelo_base):
     """Score fuera de muestra del modelo base para `mes`: el que guardó el pipeline al procesarlo o, si el mes es
     anterior al pipeline, el de CARPETA_RESPALDO. None si no hay ninguno."""
-    for ruta in (CARPETA_PREDICCIONES / modelo_base / f"{mes}.parquet", CARPETA_RESPALDO / f"{mes}.parquet"):
+    for ruta in (CARPETA_PREDICCIONES / modelo_base / f"{mes}.parquet", CARPETA_RESPALDO / modelo_base / f"{mes}.parquet"):
         if ruta.exists():
             return pd.read_parquet(ruta)[["numero_de_cliente", "score"]]
     return None

@@ -11,8 +11,10 @@ campeón sin reordenar. En los dos pasos se sacan las variables que vienen vací
 Criterio, fijado antes de correr: si la suma de 201909 y 201910 gana más de 6 M, la segunda etapa pasa a ser la
 campeona; entre -6 y +6 M queda como estrategia para seguir en 2020; si pierde más de 6 M, se descarta.
 
-Uso: python -m experimentos.segunda_etapa_backtest
+Uso: python -m experimentos.segunda_etapa_backtest [--modelo sin_baja3_reciente]
+Por defecto, sobre el ponderado. Los resultados llevan el nombre del modelo.
 """
+import argparse
 import json
 from pathlib import Path
 
@@ -33,9 +35,9 @@ MESES_DE_LA_LISTA = [201906, 201907]
 PRUEBAS = {201909: [201906, 201907], 201910: [201907, 201908]}
 
 
-def tabla_del_mes(mes):
-    """Score fuera de muestra y clase del campeón, con las features del mes."""
-    scores = pd.read_parquet(CARPETA_SCORES / f"{mes}.parquet")
+def tabla_del_mes(mes, modelo):
+    """Score fuera de muestra y clase del modelo, con las features del mes."""
+    scores = pd.read_parquet(CARPETA_SCORES / modelo / f"{mes}.parquet")
     return scores.merge(calcular_features([mes]), on="numero_de_cliente")
 
 
@@ -48,8 +50,11 @@ def ganancia(tabla):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--modelo", default="ponderado")
+    modelo = parser.parse_args().modelo
     meses = sorted({m for entrena in PRUEBAS.values() for m in entrena} | set(PRUEBAS) | set(MESES_DE_LA_LISTA))
-    tablas = {mes: tabla_del_mes(mes) for mes in meses}
+    tablas = {mes: tabla_del_mes(mes, modelo) for mes in meses}
     print(f"Meses cargados: {meses}", flush=True)
 
     # Paso 2: la lista fija de variables
@@ -63,7 +68,7 @@ def main():
           f"{int((filas['clase_ternaria'] == 'BAJA+2').sum())} BAJA+2; {int((usadas > 0).sum())} variables usadas")
     print(f"Las {CANTIDAD} que más usa:\n  " + "\n  ".join(lista), flush=True)
     CARPETA_RESULTADOS.mkdir(parents=True, exist_ok=True)
-    (CARPETA_RESULTADOS / "segunda_etapa_variables.json").write_text(
+    (CARPETA_RESULTADOS / f"segunda_etapa_variables_{modelo}.json").write_text(
         json.dumps({"franja": FRANJA, "meses": MESES_DE_LA_LISTA, "variables": lista}, indent=2), encoding="utf-8")
 
     # Paso 3: backtest
@@ -81,7 +86,7 @@ def main():
                            "clientes_que_cambian": len(enviados_nueva - enviados_base)})
 
     tabla = pd.DataFrame(resultados)
-    tabla.to_csv(CARPETA_RESULTADOS / "segunda_etapa_2019.csv", index=False)
+    tabla.to_csv(CARPETA_RESULTADOS / f"segunda_etapa_2019_{modelo}.csv", index=False)
     vista = tabla.copy()
     for columna in ["ganancia_campeon", "ganancia_reordenada", "diferencia"]:
         vista[columna] = (vista[columna] / 1e6).round(1)
