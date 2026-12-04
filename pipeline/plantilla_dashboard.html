@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Churn · reporte mensual</title>
+<!-- Plantilla de pipeline/dashboard.py: los datos, plotly.js y las fuentes se insertan al armar el reporte -->
+<!--PLOTLY-->
+<style>
+/*FUENTES*/
+:root { color-scheme: light;
+  --azul-profundo: #1e2a3b; --azul-gris: #5b6f86; --blanco: #f8f9fb; --papel: #ffffff; --verde: #a7b89b; --linea: #d9dfe6;
+  --sans: "DM Sans", "Segoe UI", system-ui, sans-serif; --serif: "Newsreader", Georgia, serif; --mono: "DM Mono", Consolas, monospace; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--papel); color: var(--azul-profundo); font: 400 16px/1.5 var(--sans); display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
+.mono { font-family: var(--mono); }
+
+aside { background: var(--azul-profundo); color: var(--blanco); padding: 26px 18px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+.producto { font: 500 12px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--verde); }
+.producto b { display: block; font: 600 18px var(--sans); letter-spacing: 0; text-transform: none; color: var(--blanco); margin-top: 4px; }
+.grupo { margin-top: 30px; }
+.grupo > span { font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: #9fb0c4; }
+.lista-lateral { list-style: none; padding: 0; margin: 8px 0 0; }
+.lista-lateral button { width: 100%; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font: 500 15px var(--sans);
+  color: var(--blanco); background: none; border: none; border-left: 2px solid transparent; padding: 7px 10px; cursor: pointer; text-align: left; }
+.lista-lateral button small { font: 400 11px var(--mono); color: #9fb0c4; }
+.lista-lateral button:hover { background: rgba(255,255,255,.05); }
+.lista-lateral button[aria-current="true"] { border-left-color: var(--verde); background: rgba(255,255,255,.08); font-weight: 700; }
+.marca { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-left: 6px; vertical-align: 1px; }
+
+main { min-width: 0; }
+.encabezado { padding: 30px 44px 24px; border-bottom: 1px solid var(--linea); }
+.ruta { font: 500 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--azul-gris); }
+.encabezado h1 { font: 600 30px/1.2 var(--sans); margin: 6px 0 0; letter-spacing: -.01em; }
+.vista[hidden] { display: none; }
+section { padding: 30px 44px 34px; border-bottom: 1px solid var(--linea); }
+section.franja { background: var(--blanco); }
+.rotulo { font: 600 12px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--azul-gris); }
+.conclusion { font: 400 26px/1.25 var(--serif); margin: 6px 0 22px; max-width: 780px; }
+.fila { display: flex; flex-wrap: wrap; border-top: 1px solid var(--linea); border-bottom: 1px solid var(--linea); margin-bottom: 24px; }
+.fila:empty { display: none; }
+.dato { flex: 1 1 180px; padding: 14px 20px 14px 0; }
+.dato + .dato { border-left: 1px solid var(--linea); padding-left: 20px; }
+.dato .v { font: 600 38px/1.05 var(--sans); letter-spacing: -.02em; font-variant-numeric: tabular-nums lining-nums; }
+.dato .t { font: 500 14px var(--sans); margin-top: 6px; }
+.dato .d { font: 400 12px var(--mono); margin-top: 4px; min-height: 18px; }
+.sube { color: #3f6d34; } .baja { color: #9c4a33; }
+.cabecera-grafico { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+.cabecera-grafico h3 { font: 600 15px var(--sans); margin: 0; }
+.segmentos { display: inline-flex; border: 1px solid var(--azul-profundo); border-radius: 6px; overflow: hidden; }
+.segmentos button { font: 500 13px var(--sans); background: var(--papel); color: var(--azul-profundo); border: none; padding: 6px 12px; cursor: pointer; }
+.segmentos button + button { border-left: 1px solid var(--azul-profundo); }
+.segmentos button[aria-pressed="true"] { background: var(--azul-profundo); color: var(--blanco); }
+.columnas { display: grid; grid-template-columns: 2fr 1fr; gap: 36px; }
+.mitades { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; }
+.lectura { font: 400 16px/1.55 var(--sans); padding-top: 34px; }
+.lectura p { margin: 0 0 12px; }
+.sin-dato { font-size: 16px; padding: 10px 0; }
+
+.estado { display: inline-flex; align-items: center; gap: 10px; font: 700 15px var(--sans); letter-spacing: .08em; text-transform: uppercase; padding: 8px 14px; border-radius: 4px; }
+.estado::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+.estado.normal { background: #e4ecdf; color: #3f6d34; } .estado.revisar { background: #f6ecd6; color: #8a6418; } .estado.intervenir { background: #f2e1dc; color: #9c4a33; }
+.filtros { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+.filtros label { font: 500 14px var(--sans); display: flex; gap: 8px; align-items: center; cursor: pointer; }
+input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--azul-profundo); }
+input[type="search"] { font: 400 14px var(--sans); border: 1px solid var(--azul-profundo); border-radius: 6px; padding: 7px 12px; width: 240px; color: var(--azul-profundo); }
+.tabla { max-height: 420px; overflow-y: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums lining-nums; }
+th { position: sticky; top: 0; background: var(--papel); font: 600 12px var(--sans); letter-spacing: .06em; text-transform: uppercase; text-align: left; padding: 9px 12px; border-bottom: 1.5px solid var(--azul-profundo); }
+section.franja th { background: var(--blanco); }
+td { padding: 9px 12px; border-bottom: 1px solid var(--linea); font-size: 15px; }
+td.var { font: 400 14px var(--mono); }
+td.n, th.n { text-align: right; }
+.critica { font: 500 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: #9c4a33; border: 1px solid #9c4a33; border-radius: 3px; padding: 1px 6px; }
+@media (max-width: 900px) {
+  body { grid-template-columns: 1fr; } aside { position: static; height: auto; }
+  .columnas, .mitades { grid-template-columns: 1fr; } .lectura { padding-top: 0; }
+  section, .encabezado { padding-left: 18px; padding-right: 18px; }
+}
+</style>
+</head>
+<body>
+<aside>
+  <div class="producto">Churn<b>Reporte mensual</b></div>
+  <div class="grupo"><span>Mes</span><ul class="lista-lateral" id="lista-meses"></ul></div>
+  <div class="grupo"><span>Vista</span><ul class="lista-lateral" id="lista-vistas"></ul></div>
+</aside>
+
+<main>
+<div class="encabezado"><div class="ruta" id="ruta"></div><h1 id="titulo"></h1></div>
+
+<div class="vista" id="negocio">
+  <section>
+    <div class="rotulo" id="rotulo-campana"></div>
+    <div class="conclusion" id="conclusion-campana"></div>
+    <div class="fila" id="fila-campana"></div>
+  </section>
+  <section class="franja">
+    <div class="rotulo" id="rotulo-resultado"></div>
+    <div class="conclusion" id="conclusion-resultado"></div>
+    <div class="fila" id="fila-resultado"></div>
+    <div class="columnas" id="bloque-resultado">
+      <div>
+        <div class="cabecera-grafico"><h3>Por mes</h3>
+          <div class="segmentos" data-grupo="metrica-resultado"><button aria-pressed="true" data-valor="ganancia">Ganancia</button><button aria-pressed="false" data-valor="eficiencia">Eficiencia</button><button aria-pressed="false" data-valor="tasa">Tasa de bajas</button></div>
+        </div>
+        <div id="g-resultado"></div>
+      </div>
+      <div class="lectura" id="lectura-resultado"></div>
+    </div>
+  </section>
+  <section>
+    <div class="cabecera-grafico"><div class="rotulo">Modelo alternativo</div><div class="segmentos" data-grupo="alternativo" id="selector-alternativo"></div></div>
+    <div class="conclusion" id="conclusion-alternativo"></div>
+    <div class="fila" id="fila-alternativo"></div>
+    <div class="columnas" id="bloque-alternativo">
+      <div>
+        <div class="cabecera-grafico"><h3>Alternativo menos actual</h3>
+          <div class="segmentos" data-grupo="vista-diferencia"><button aria-pressed="true" data-valor="mensual">Mensual</button><button aria-pressed="false" data-valor="acumulada">Acumulada</button></div>
+        </div>
+        <div id="g-diferencia"></div>
+      </div>
+      <div class="lectura" id="lectura-alternativo"></div>
+    </div>
+  </section>
+</div>
+
+<div class="vista" id="modelo" hidden>
+  <section>
+    <div class="rotulo">Desempeño</div>
+    <div class="conclusion" id="conclusion-modelo"></div>
+    <div class="columnas" id="bloque-modelo">
+      <div>
+        <div class="cabecera-grafico"><h3 id="titulo-modelo"></h3>
+          <div class="segmentos" data-grupo="metrica-modelo"><button aria-pressed="true" data-valor="auc">AUC</button><button aria-pressed="false" data-valor="calibracion">Calibración</button><button aria-pressed="false" data-valor="curva">Curva de ganancia</button></div>
+        </div>
+        <div id="g-modelo"></div>
+      </div>
+      <div class="lectura" id="lectura-modelo"></div>
+    </div>
+  </section>
+  <section class="franja">
+    <div class="rotulo">Estabilidad</div>
+    <div class="conclusion" id="conclusion-estabilidad"></div>
+    <div class="mitades">
+      <div><div class="cabecera-grafico"><h3>Cambio del score contra el mes anterior (PSI)</h3></div><div id="g-psi"></div></div>
+      <div><div class="cabecera-grafico"><h3>Variables más importantes</h3></div><div id="tabla-importancia"></div></div>
+    </div>
+  </section>
+  <section>
+    <div class="rotulo">Operación</div>
+    <div class="conclusion" id="conclusion-tiempo"></div>
+    <div id="g-tiempos"></div>
+  </section>
+</div>
+
+<div class="vista" id="avisos" hidden>
+  <section>
+    <div class="rotulo">Diagnóstico</div>
+    <div style="margin:10px 0 14px"><span class="estado" id="estado"></span></div>
+    <div class="conclusion" id="conclusion-avisos" style="margin-bottom:0"></div>
+  </section>
+  <section class="franja">
+    <div class="rotulo">Variables en cero o faltantes</div>
+    <div class="conclusion" id="conclusion-anuladas"></div>
+    <div class="filtros"><label><input type="checkbox" id="solo-criticas"> Solo críticas</label><input type="search" id="buscar" placeholder="Buscar variable" aria-label="Buscar variable"></div>
+    <div class="tabla"><table><thead><tr><th>Variable</th><th>Tipo</th><th class="n">Cambio de distribución (PSI)</th></tr></thead><tbody id="tabla-anuladas"></tbody></table></div>
+  </section>
+  <section>
+    <div class="rotulo">Cambios de distribución</div>
+    <div class="conclusion">Cuánto cambió cada variable contra el mes anterior</div>
+    <div class="filtros"><label><input type="checkbox" id="drift-criticas"> Solo críticas</label></div>
+    <div id="g-drift"></div>
+  </section>
+</div>
+</main>
+
+<script>
+const DATOS = /*DATOS*/null;
+const COLORES = ["#2b65a6", "#c0603f", "#2f9e8f"];   // en orden fijo: actual, primer alternativo, segundo alternativo
+const C = { tinta: "#1e2a3b", apagado: "#c9d2dc", linea: "#d9dfe6", alerta: "#c0603f" };
+const SANS = "'DM Sans', 'Segoe UI', sans-serif", MONO = "'DM Mono', Consolas, monospace";
+const NOMBRES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+const CONF = { displaylogo: false, responsive: true, displayModeBar: false };
+
+const MESES = DATOS.meses, EST = DATOS.estrategias, ACTUAL = EST[0];
+EST.forEach((e, i) => e.color = COLORES[i % COLORES.length]);
+const ALTERNATIVOS = EST.slice(1);
+const nombreMes = mes => NOMBRES[mes % 100 - 1], corto = mes => nombreMes(mes).slice(0, 3);
+const etiqueta = mes => `${corto(mes)} ${Math.floor(mes / 100)}`;
+const coma = (v, d = 1) => v.toFixed(d).replace(".", ",");
+const miles = v => Math.round(v).toLocaleString("es-AR");
+const millones = v => "$ " + coma(v / 1e6) + " M";
+const suma = a => a.reduce((x, y) => x + y, 0);
+const sumarMeses = (mes, n) => { const p = Math.floor(mes / 100) * 12 + (mes % 100) - 1 + n; return Math.floor(p / 12) * 100 + (p % 12) + 1; };
+
+const estado = { i: MESES.length - 1, vista: "negocio", "metrica-resultado": "ganancia", "vista-diferencia": "mensual",
+  "metrica-modelo": "auc", alternativo: ALTERNATIVOS.length ? ALTERNATIVOS[0].clave : null };
+const $ = id => document.getElementById(id);
+
+// Meses cuyo resultado ya se conocía al procesar el mes elegido
+function medidos() {
+  const hoy = MESES[estado.i].mes;
+  return MESES.filter(m => m.medido && m.medido.medido_en <= hoy);
+}
+function base(alto, extra = {}) {
+  return Object.assign({
+    height: alto, margin: { l: 56, r: 10, t: 26, b: 36 }, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
+    font: { family: SANS, size: 13, color: C.tinta }, separators: ",.", hovermode: "x unified", bargap: 0.42,
+    hoverlabel: { bgcolor: "#fff", bordercolor: C.linea, font: { family: SANS, color: C.tinta } },
+    legend: { orientation: "h", x: 0, y: 1.14, font: { size: 13 } },
+    xaxis: { type: "category", showgrid: false, linecolor: C.tinta, ticks: "" },
+    yaxis: Object.assign({ gridcolor: C.linea, zeroline: false, tickfont: { family: MONO, size: 12 } }, extra.yaxis || {}),
+  }, extra.layout || {});
+}
+const dibujar = (id, trazas, diseno) => Plotly.react(id, trazas, diseno, CONF);
+const resaltar = (lista, elegido, color) => lista.map(x => x === elegido ? color : C.apagado);
+
+// ---------- Negocio ----------
+function vistaNegocio() {
+  const m = MESES[estado.i], anterior = MESES[estado.i - 1];
+  $("rotulo-campana").textContent = "Campaña de " + nombreMes(m.mes).toLowerCase();
+  $("conclusion-campana").textContent = `Contactar a ${miles(m.envios)} clientes, con una inversión de ${millones(m.costo)}.`;
+  const delta = anterior ? m.envios - anterior.envios : null;
+  $("fila-campana").innerHTML = `
+    <div class="dato"><div class="v">${miles(m.envios)}</div><div class="t">clientes a contactar</div><div class="d">${delta === null ? "" : `<span class="${delta >= 0 ? "sube" : "baja"}">${delta >= 0 ? "▲" : "▼"} ${miles(Math.abs(delta))}</span> vs. ${nombreMes(anterior.mes).toLowerCase()}`}</div></div>
+    <div class="dato"><div class="v">${coma(100 * m.envios / m.clientes)}%</div><div class="t">de la cartera</div><div class="d">${miles(m.clientes)} clientes</div></div>
+    <div class="dato"><div class="v">${millones(m.costo)}</div><div class="t">costo de la campaña</div><div class="d">$ 27.500 por cliente</div></div>`;
+
+  const lista = medidos(), ultimo = lista[lista.length - 1];
+  $("bloque-resultado").hidden = !ultimo;
+  if (!ultimo) {
+    $("rotulo-resultado").textContent = "Resultado";
+    $("conclusion-resultado").textContent = `Todavía no hay meses medidos: ${nombreMes(m.mes).toLowerCase()} se mide en ${nombreMes(sumarMeses(m.mes, 2)).toLowerCase()}.`;
+    $("fila-resultado").innerHTML = "";
+  } else {
+    const r = ultimo.medido, g = r.ganancia[ACTUAL.clave], eficiencia = Math.round(100 * g / r.alcanzable);
+    const tasa = 100 * r.bajas / ultimo.clientes;
+    $("rotulo-resultado").textContent = `Resultado de ${nombreMes(ultimo.mes).toLowerCase()} · último mes medido`;
+    $("conclusion-resultado").textContent = `${millones(g)} de ganancia, el ${eficiencia}% de lo que permitía el modelo.`;
+    $("fila-resultado").innerHTML = `
+      <div class="dato"><div class="v">${miles(r.aciertos)}</div><div class="t">bajas acertadas</div><div class="d">de ${miles(r.bajas)} en el mes</div></div>
+      <div class="dato"><div class="v">${coma(tasa, 2)}%</div><div class="t">tasa de bajas</div><div class="d">BAJA+2 / clientes</div></div>
+      <div class="dato"><div class="v">${millones(suma(lista.map(x => x.medido.ganancia[ACTUAL.clave])))}</div><div class="t">acumulado</div><div class="d">${lista.length} ${lista.length === 1 ? "mes medido" : "meses medidos"}</div></div>`;
+    graficoResultado(lista, ultimo);
+    const pendientes = MESES.slice(0, estado.i + 1).filter(x => !lista.includes(x)).map(x => nombreMes(x.mes).toLowerCase());
+    $("lectura-resultado").innerHTML = "<p>La ganancia de cada mes depende también de cuántas bajas hubo.</p>"
+      + (pendientes.length ? `<p>${pendientes.join(" y ")} todavía no se ${pendientes.length === 1 ? "midió" : "midieron"}.</p>` : "");
+  }
+  vistaAlternativo(lista);
+}
+
+function graficoResultado(lista, ultimo) {
+  const metrica = estado["metrica-resultado"], x = lista.map(m => etiqueta(m.mes));
+  const valores = { ganancia: lista.map(m => m.medido.ganancia[ACTUAL.clave] / 1e6),
+    eficiencia: lista.map(m => 100 * m.medido.ganancia[ACTUAL.clave] / m.medido.alcanzable),
+    tasa: lista.map(m => 100 * m.medido.bajas / m.clientes) }[metrica];
+  const formato = { ganancia: v => "$ " + coma(v) + " M", eficiencia: v => Math.round(v) + "%", tasa: v => coma(v, 2) + "%" }[metrica];
+  const trazas = [{ type: "bar", x, y: valores, showlegend: false, marker: { color: resaltar(lista, ultimo, C.tinta), cornerradius: 3 },
+    text: valores.map(formato), textposition: "outside", textfont: { family: MONO, size: 12 }, hovertemplate: "%{text}<extra></extra>" }];
+  if (metrica === "ganancia") trazas.push({ type: "scatter", mode: "markers", name: "Mejor corte posible", x, y: lista.map(m => m.medido.alcanzable / 1e6),
+    marker: { symbol: "line-ew", size: 28, line: { color: C.alerta, width: 3 } }, hovertemplate: "$ %{y:,.1f} M<extra>Mejor corte</extra>" });
+  const techo = Math.max(...valores, ...(metrica === "ganancia" ? lista.map(m => m.medido.alcanzable / 1e6) : [0])) * 1.18;
+  dibujar("g-resultado", trazas, base(300, { yaxis: { range: [0, techo], ticksuffix: { ganancia: " M", eficiencia: "%", tasa: "%" }[metrica] } }));
+}
+
+function vistaAlternativo(lista) {
+  const alt = EST.find(e => e.clave === estado.alternativo);
+  $("selector-alternativo").hidden = ALTERNATIVOS.length < 2;
+  const pares = alt ? lista.filter(m => m.medido.ganancia[alt.clave] != null) : [];
+  $("bloque-alternativo").hidden = !pares.length;
+  if (!alt || !pares.length) {
+    $("conclusion-alternativo").textContent = alt ? `${alt.nombre}: todavía sin meses medidos.` : "No hay modelo alternativo.";
+    $("fila-alternativo").innerHTML = ""; return;
+  }
+  const dif = pares.map(m => m.medido.ganancia[alt.clave] - m.medido.ganancia[ACTUAL.clave]);
+  const regla = DATOS.regla, ultimos = dif.slice(-regla.meses_mirados), ganados = ultimos.filter(d => d > 0).length;
+  const cumple = ultimos.length === regla.meses_mirados && ganados >= regla.meses_ganados && suma(ultimos) > 0;
+  $("conclusion-alternativo").textContent = cumple ? `${alt.nombre} cumple la regla de cambio: conviene evaluar reemplazar al modelo actual.`
+    : ultimos.length < regla.meses_mirados ? `${alt.nombre}: todavía en observación.` : `${alt.nombre} no supera al modelo actual: se mantiene el actual.`;
+  const acum = suma(dif);
+  $("fila-alternativo").innerHTML = `
+    <div class="dato"><div class="v">${acum >= 0 ? "+" : "−"} ${millones(Math.abs(acum))}</div><div class="t">diferencia acumulada</div><div class="d">contra el modelo actual</div></div>
+    <div class="dato"><div class="v">${dif.filter(d => d > 0).length} de ${dif.length}</div><div class="t">meses en que fue mejor</div><div class="d">regla: ${regla.meses_ganados} de los últimos ${regla.meses_mirados}</div></div>`;
+  const acumulada = estado["vista-diferencia"] === "acumulada";
+  const y = (acumulada ? dif.map((_, i) => suma(dif.slice(0, i + 1))) : dif).map(v => v / 1e6);
+  const ruido = DATOS.ruido / 1e6, techo = Math.max(ruido * 1.6, ...y.map(Math.abs)) * 1.25;
+  dibujar("g-diferencia", [
+    { type: "bar", x: pares.map(m => etiqueta(m.mes)), y, showlegend: false, marker: { color: y.map(v => v > 0 ? alt.color : ACTUAL.color), cornerradius: 3 },
+      text: y.map(v => (v > 0 ? "+" : "") + coma(v) + " M"), textposition: "outside", textfont: { family: MONO, size: 12 }, hovertemplate: "%{text}<extra></extra>" },
+    { type: "scatter", mode: "markers", name: "Mejor el alternativo", x: [null], y: [null], marker: { color: alt.color, symbol: "square", size: 11 } },
+    { type: "scatter", mode: "markers", name: "Mejor el actual", x: [null], y: [null], marker: { color: ACTUAL.color, symbol: "square", size: 11 } },
+  ], base(280, { yaxis: { range: [-techo, techo], zeroline: true, zerolinecolor: C.tinta, ticksuffix: " M" }, layout: {
+      xaxis: { type: "category", showgrid: false, linecolor: "rgba(0,0,0,0)", ticks: "" },
+      shapes: acumulada ? [] : [{ type: "rect", xref: "paper", x0: 0, x1: 1, y0: -ruido, y1: ruido, fillcolor: "#e9edf1", line: { width: 0 }, layer: "below" }] } }));
+  $("lectura-alternativo").innerHTML = acumulada ? "<p>Suma de las diferencias hasta cada mes.</p>"
+    : `<p>La franja marca lo que varían dos modelos equivalentes de un mes a otro (± ${millones(DATOS.ruido)}).</p>`;
+}
+
+// ---------- Modelo ----------
+function vistaModelo() {
+  const m = MESES[estado.i], lista = medidos(), metrica = estado["metrica-modelo"], ultimo = lista[lista.length - 1];
+  $("bloque-modelo").hidden = !ultimo;
+  if (!ultimo) $("conclusion-modelo").textContent = "Todavía no hay meses medidos.";
+  else if (metrica === "curva") graficoCurva(ultimo);
+  else graficoSerie(lista, metrica);
+
+  const procesados = MESES.slice(0, estado.i + 1), psi = m.psi_score[ACTUAL.modelo];
+  $("conclusion-estabilidad").textContent = psi == null ? "Todavía no hay un mes anterior para comparar el score."
+    : psi > 0.25 ? "La distribución del score cambió más de lo habitual." : "La distribución del score se mantuvo estable.";
+  dibujar("g-psi", EST.map(e => ({ type: "scatter", mode: "lines+markers", name: e.nombre, x: procesados.map(p => etiqueta(p.mes)),
+    y: procesados.map(p => p.psi_score[e.modelo]), line: { color: e.color, width: 2.5 }, marker: { size: 8, line: { color: "#fff", width: 2 } },
+    connectgaps: false, hovertemplate: "%{y:.3f}" })), base(260, { yaxis: { rangemode: "tozero", tickformat: ".2f" }, layout: {
+      shapes: [{ type: "line", xref: "paper", x0: 0, x1: 1, y0: 0.25, y1: 0.25, line: { color: C.alerta, width: 1, dash: "dot" } }] } }));
+  const previa = MESES[estado.i - 1] ? MESES[estado.i - 1].importancia.map(([v]) => v) : [];
+  $("tabla-importancia").innerHTML = m.importancia.length ? `<table><thead><tr><th>#</th><th>Variable</th><th class="n">% de la importancia</th><th class="n">Mes anterior</th></tr></thead><tbody>`
+    + m.importancia.map(([v, p], k) => { const antes = previa.indexOf(v); return `<tr><td class="mono">${k + 1}</td><td class="var">${v}</td><td class="n mono">${coma(p)}</td><td class="n mono">${antes < 0 ? "nueva" : "#" + (antes + 1)}</td></tr>`; }).join("")
+    + "</tbody></table>" : '<p class="sin-dato">Sin modelos guardados para este mes.</p>';
+
+  const s = m.segundos;
+  $("conclusion-tiempo").textContent = `${nombreMes(m.mes)} se procesó en ${Math.floor(s / 60)} min ${Math.round(s % 60)} s, con un límite de ${DATOS.limite_segundos / 60}.`;
+  dibujar("g-tiempos", [{ type: "bar", x: MESES.map(p => etiqueta(p.mes)), y: MESES.map(p => p.segundos / 60), showlegend: false,
+    marker: { color: resaltar(MESES, m, ACTUAL.color), cornerradius: 3 }, text: MESES.map(p => Math.floor(p.segundos / 60) + ":" + String(Math.round(p.segundos % 60)).padStart(2, "0")),
+    textposition: "outside", textfont: { family: MONO, size: 12 }, hovertemplate: "%{text}<extra></extra>" }],
+    base(250, { yaxis: { range: [0, DATOS.limite_segundos / 60 * 1.1], ticksuffix: " min" }, layout: {
+      shapes: [{ type: "line", xref: "paper", x0: 0, x1: 1, y0: DATOS.limite_segundos / 60, y1: DATOS.limite_segundos / 60, line: { color: C.alerta, width: 1.5 } }],
+      annotations: [{ xref: "paper", x: 1, y: DATOS.limite_segundos / 60, yshift: 10, xanchor: "right", text: "límite", showarrow: false, font: { family: MONO, size: 12, color: C.alerta } }] } }));
+}
+
+function graficoSerie(lista, metrica) {
+  const auc = metrica === "auc", x = lista.map(m => etiqueta(m.mes));
+  $("titulo-modelo").textContent = auc ? "AUC por mes" : "Bajas esperadas sobre reales";
+  $("conclusion-modelo").textContent = auc ? "Capacidad de cada modelo para ordenar a los clientes según su riesgo." : "Cuánto se acerca la probabilidad informada a las bajas que hubo.";
+  $("lectura-modelo").innerHTML = auc ? "<p>1 es un orden perfecto; 0,5, el azar.</p>" : "<p>1× es una probabilidad bien calibrada. Los envíos no dependen de ella: salen del orden.</p>";
+  const trazas = EST.map(e => ({ type: "scatter", mode: "lines+markers", name: e.nombre, x, y: lista.map(m => m.medido[metrica][e.modelo]),
+    line: { color: e.color, width: 2.5 }, marker: { size: 8, line: { color: "#fff", width: 2 } }, hovertemplate: auc ? "%{y:.3f}" : "%{y:.2f}×" }));
+  dibujar("g-modelo", trazas, base(300, { yaxis: auc ? { tickformat: ".3f" } : { rangemode: "tozero", ticksuffix: "×" }, layout: {
+    shapes: auc ? [] : [{ type: "line", xref: "paper", x0: 0, x1: 1, y0: 1, y1: 1, line: { color: C.tinta, width: 1, dash: "dot" } }] } }));
+}
+
+function graficoCurva(ultimo) {
+  $("titulo-modelo").textContent = `Ganancia según cuántos clientes se contacten · ${nombreMes(ultimo.mes).toLowerCase()}`;
+  $("conclusion-modelo").textContent = "Dónde cortó la campaña y dónde estaba el mejor corte.";
+  $("lectura-modelo").innerHTML = `<p>La línea vertical es la cantidad de clientes contactados (${miles(ultimo.envios)}).</p>`;
+  const trazas = EST.filter(e => ultimo.medido.curvas[e.modelo]).map(e => ({ type: "scatter", mode: "lines", name: e.nombre,
+    x: ultimo.medido.curvas[e.modelo].map(p => p[0]), y: ultimo.medido.curvas[e.modelo].map(p => p[1] / 1e6), line: { color: e.color, width: 2.5 },
+    hovertemplate: "$ %{y:,.1f} M" }));
+  dibujar("g-modelo", trazas, base(300, { yaxis: { ticksuffix: " M" }, layout: { hovermode: "x unified",
+    xaxis: { type: "linear", showgrid: false, linecolor: C.tinta, ticks: "", tickformat: ",d", title: { text: "clientes contactados", font: { size: 12 } } },
+    shapes: [{ type: "line", x0: ultimo.envios, x1: ultimo.envios, yref: "paper", y0: 0, y1: 1, line: { color: C.tinta, width: 1, dash: "dot" } }] } }));
+}
+
+// ---------- Avisos ----------
+function vistaAvisos() {
+  const m = MESES[estado.i];
+  const e = $("estado"); e.className = "estado " + m.diagnostico.clase; e.textContent = { normal: "Normal", revisar: "Revisar", intervenir: "Intervenir" }[m.diagnostico.clase];
+  $("conclusion-avisos").textContent = m.diagnostico.texto;
+  $("conclusion-anuladas").textContent = m.anuladas.length ? `${m.anuladas.length} variables en ${nombreMes(m.mes).toLowerCase()}` : `Ninguna en ${nombreMes(m.mes).toLowerCase()}`;
+  tablaAnuladas(); graficoDrift();
+}
+function tablaAnuladas() {
+  const m = MESES[estado.i], solo = $("solo-criticas").checked, texto = $("buscar").value.toLowerCase();
+  const filas = m.anuladas.filter(([v, , critica]) => (!solo || critica) && v.toLowerCase().includes(texto));
+  $("tabla-anuladas").innerHTML = filas.length ? filas.map(([v, p, critica]) => `<tr><td class="var">${v}</td><td>${critica ? '<span class="critica">crítica</span>' : ""}</td><td class="n mono">${p == null ? "" : coma(p, 2)}</td></tr>`).join("")
+    : '<tr><td colspan="3" class="sin-dato">Ninguna variable en cero ni faltante.</td></tr>';
+}
+function graficoDrift() {
+  const d = DATOS.drift, solo = $("drift-criticas").checked, criticas = new Set(DATOS.criticas);
+  const filas = d.variables.map((v, k) => k).filter(k => !solo || criticas.has(d.variables[k]));
+  if (!filas.length) { Plotly.purge("g-drift"); return; }
+  const clase = p => p == null ? null : p < 0 ? 3 : p > 0.25 ? 2 : p > 0.1 ? 1 : 0;
+  dibujar("g-drift", [{ type: "heatmap", x: d.meses.map(etiqueta), y: filas.map(k => d.variables[k]),
+    z: filas.map(k => d.valores[k].map(clase)), text: filas.map(k => d.valores[k].map(p => p == null ? "" : p < 0 ? "en cero" : coma(p, 2))),
+    texttemplate: "%{text}", textfont: { family: MONO, size: 12 }, zmin: -0.5, zmax: 3.5, xgap: 3, ygap: 3,
+    colorscale: [[0, "#f3f5f8"], [0.25, "#f3f5f8"], [0.25, "#bcd0e6"], [0.5, "#bcd0e6"], [0.5, "#2b65a6"], [0.75, "#2b65a6"], [0.75, C.alerta], [1, C.alerta]],
+    colorbar: { tickvals: [0, 1, 2, 3], ticktext: ["sin cambio", "moderado", "fuerte", "en cero"], thickness: 10, len: 0.45, outlinewidth: 0, tickfont: { family: MONO, size: 12 } },
+    hovertemplate: "%{y} · %{x}<br>%{text}<extra></extra>" }],
+    base(Math.max(240, 30 * filas.length + 60), { yaxis: { autorange: "reversed", automargin: true, gridcolor: "rgba(0,0,0,0)", tickfont: { family: MONO, size: 13 } },
+      layout: { margin: { l: 10, r: 10, t: 30, b: 10 }, hovermode: "closest", xaxis: { side: "top", type: "category", showgrid: false, linecolor: "rgba(0,0,0,0)", ticks: "" } } }));
+}
+
+// ---------- Navegación ----------
+function menu() {
+  const ultimo = MESES[MESES.length - 1].mes;
+  $("lista-meses").innerHTML = MESES.map((m, i) => {
+    const nota = m.medido && m.medido.medido_en <= ultimo ? "medido" : i === MESES.length - 1 ? "último" : "en " + corto(sumarMeses(m.mes, 2)).toLowerCase();
+    const marca = m.diagnostico.clase === "normal" ? "" : `<span class="marca" style="background:${m.diagnostico.clase === "revisar" ? "#e3c27a" : "#bb7a6a"}"></span>`;
+    return `<li><button data-mes="${i}" aria-current="${i === estado.i}"><span>${etiqueta(m.mes)}${marca}</span><small>${nota}</small></button></li>`;
+  }).join("");
+  const diag = MESES[estado.i].diagnostico.clase;
+  $("lista-vistas").innerHTML = [["negocio", "Negocio"], ["modelo", "Modelo"], ["avisos", "Avisos"]].map(([v, n]) =>
+    `<li><button data-vista="${v}" aria-current="${v === estado.vista}"><span>${n}</span>${v === "avisos" ? `<small>${diag}</small>` : ""}</button></li>`).join("");
+  $("selector-alternativo").innerHTML = ALTERNATIVOS.map(a => `<button data-valor="${a.clave}" aria-pressed="${a.clave === estado.alternativo}">${a.nombre}</button>`).join("");
+}
+function actualizar() {
+  menu();
+  $("ruta").textContent = "Churn / " + { negocio: "Negocio", modelo: "Modelo", avisos: "Avisos" }[estado.vista];
+  $("titulo").textContent = `${nombreMes(MESES[estado.i].mes)} ${Math.floor(MESES[estado.i].mes / 100)}`;
+  document.querySelectorAll(".vista").forEach(v => v.hidden = v.id !== estado.vista);
+  ({ negocio: vistaNegocio, modelo: vistaModelo, avisos: vistaAvisos })[estado.vista]();
+}
+document.querySelector("aside").addEventListener("click", ev => {
+  const b = ev.target.closest("button"); if (!b) return;
+  if (b.dataset.mes) estado.i = +b.dataset.mes;
+  if (b.dataset.vista) estado.vista = b.dataset.vista;
+  actualizar();
+});
+document.querySelectorAll(".segmentos").forEach(grupo => grupo.addEventListener("click", ev => {
+  const b = ev.target.closest("button"); if (!b) return;
+  estado[grupo.dataset.grupo] = b.dataset.valor;
+  grupo.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  actualizar();
+}));
+$("solo-criticas").onchange = tablaAnuladas;
+$("buscar").oninput = tablaAnuladas;
+$("drift-criticas").onchange = graficoDrift;
+document.fonts.ready.then(actualizar);
+</script>
+</body>
+</html>
