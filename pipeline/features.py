@@ -25,6 +25,12 @@ TARJETAS = ["msaldototal", "mconsumototal", "mlimitecompra", "mpagado"]
 CONFIG = Path("config.yaml")
 # Sufijos de las features de la historia curada: entrenamiento.py las saca de los modelos que no las usan
 SUFIJOS_HISTORIA_CURADA = ("_razon_promedio3", "_razon_maximo4", "_razon_historia", "_maximo6", "_rango6")
+# Fechas que vienen en días contados desde la foto: para un cliente que no cambió nada, su delta contra el mes
+# anterior es la cantidad de días del mes, así que sus derivadas dicen en qué mes estamos y no algo del cliente.
+# Los modelos con sacar_derivadas_de_fechas no las usan; los lags se quedan (dicen hace cuánto pasó)
+FECHAS_DEL_CALENDARIO = ["Visa_fechaalta", "Master_fechaalta", "Visa_Fvencimiento", "Master_Fvencimiento"]
+DERIVADAS_DE_FECHAS = tuple(f"{fecha}_{derivada}" for fecha in FECHAS_DEL_CALENDARIO
+                            for derivada in ("delta1", "delta2", "relativo1", "relativo2", "tendencia4"))
 
 
 def periodo(mes):

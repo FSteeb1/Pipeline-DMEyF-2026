@@ -45,6 +45,10 @@ modelos:
     # Los meses con alguna variable crítica anulada no entran a la ventana, que se corre hacia atrás
     # para seguir con 3 meses. Regla de negocio: no se puede medir con 2019
     excluir_meses_con_criticas_anuladas: true
+    # Historia curada (lista más abajo). Backtest 2019 (201909 y 201910): 558,6 M contra 550,9 M sin ella
+    historia_curada: true
+    # Sin los deltas, cambios relativos y tendencias de las fechas que dependen del calendario (pipeline/features.py)
+    sacar_derivadas_de_fechas: true
   # Retador hasta el 4-dic; queda definido para poder repetir sus backtests
   sin_baja3:
     nombre: Sin BAJA+3
@@ -74,6 +78,7 @@ modelos:
     hilos: 8
     sacar_features_vacias: true
     excluir_meses_con_criticas_anuladas: true
+    sacar_derivadas_de_fechas: true
 
 
   # Segunda etapa sobre el ponderado (pipeline/segunda_etapa.py): reordena la franja dudosa de su ranking con un
@@ -85,7 +90,8 @@ modelos:
     # Del 1,5% al 5% de la cartera: donde la tasa de BAJA+2 anda cerca del 2,5% (diagnóstico de 201906 a 201910)
     franja: [0.015, 0.05]
     semillas: 5
-    # Las 25 que más usa la segunda etapa entrenada con todas las variables en la franja de 201906 y 201907
+    # Las 25 que más usa la segunda etapa entrenada con todas las variables en la franja de 201906 y 201907,
+    # menos Visa_fechaalta_relativo1, que depende del calendario (sacar_derivadas_de_fechas)
     variables:
       - mcaja_ahorro_dolares_tendencia4
       - Visa_mconsumospesos_delta1
@@ -104,7 +110,6 @@ modelos:
       - Visa_mpagospesos_lag2
       - Visa_mconsumosdolares_tendencia4
       - Master_mpagospesos_tendencia4
-      - Visa_fechaalta_relativo1
       - Visa_mfinanciacion_limite
       - mcuenta_debitos_automaticos_lag2
       - mautoservicio_lag1
@@ -150,23 +155,11 @@ modelos:
       - ccomisiones_mantenimiento_lag2
       - ctrx_quarter_razon_maximo4
 
-  # Prueba del 4-dic: el ponderado con la historia curada (experimentos/backtest.py). Se borra después de decidir
-  ponderado_historia:
-    nombre: Ponderado con historia curada
-    hiperparametros: experimentos/resultados/optimizacion_ponderado.json
-    clase: clase_extendida
-    meses_atras_desde: 5
-    meses_atras_hasta: 3
-    muestra_continua: 0.10
-    semillas: 10
-    hilos: 8
-    sacar_features_vacias: true
-    excluir_meses_con_criticas_anuladas: true
-    historia_curada: true
 
 # Historia curada (pipeline/features.py): razones contra el promedio de 3 meses, el máximo de 4 y toda la historia, y
 # máximo y rango de 6 meses. Son las variables de mayor importancia del ponderado de 201910, sin las fechas, las
-# banderas y la edad y la antigüedad, que crecen solas. Solo las usan los modelos con historia_curada: true
+# banderas y la edad y la antigüedad, que crecen solas. Las usa el campeón (historia_curada: true); se calculan para
+# todos porque la segunda etapa del competidor también usa algunas
 historia_curada:
   - mcaja_ahorro
   - ctrx_quarter
