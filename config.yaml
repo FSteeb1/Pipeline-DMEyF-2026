@@ -34,8 +34,9 @@ modelos:
     meses_atras_hasta: 3
     # Todas las bajas y esta proporción de los CONTINUA, como en la búsqueda
     muestra_continua: 0.10
-    # Cuántas semillas de pipeline/semillas.py; se promedian las probabilidades
-    semillas: 1
+    # Cuántas semillas de pipeline/semillas.py, cada una con su muestra de CONTINUA; se promedian las
+    # probabilidades. Backtest 2019 (201909 y 201910): 5 semillas 556,4 M contra 547,6 M con 1
+    semillas: 5
     # Medido el 3-dic: con 4, 7 y 8 hilos el entrenamiento tarda lo mismo (80-82 s)
     hilos: 8
     # Entrena sin las features que vienen en NULL para todos los clientes del mes a puntuar.
@@ -44,6 +45,7 @@ modelos:
     # Los meses con alguna variable crítica anulada no entran a la ventana, que se corre hacia atrás
     # para seguir con 3 meses. Regla de negocio: no se puede medir con 2019
     excluir_meses_con_criticas_anuladas: true
+  # Retador hasta el 4-dic; queda definido para poder repetir sus backtests
   sin_baja3:
     nombre: Sin BAJA+3
     # Mejor prueba de su búsqueda: BAJA+1 con peso y BAJA+3 cuenta como CONTINUA
@@ -57,8 +59,9 @@ modelos:
     hilos: 8
     sacar_features_vacias: true
     excluir_meses_con_criticas_anuladas: true
-  # Candidato a retador, más distinto del campeón que sin_baja3: sin BAJA+3, ventana m-4 a m-2 (la clase
-  # ternaria de m-2 ya se conoce al llegar m), max_bin 255 (en su búsqueda) y 5 semillas.
+  # Retador desde el 4-dic, más distinto del campeón que sin_baja3: sin BAJA+3, ventana m-4 a m-2 (la clase
+  # ternaria de m-2 ya se conoce al llegar m) y max_bin 255 (en su búsqueda). Backtest 2019 (201909 y
+  # 201910): 542,1 M contra 543,2 M de sin_baja3 con las mismas reglas.
   # Su probabilidad se calibra en m-2, que está en su entrenamiento: no cambia los envíos, que salen del score
   sin_baja3_reciente:
     nombre: Sin BAJA+3 reciente
@@ -72,19 +75,6 @@ modelos:
     sacar_features_vacias: true
     excluir_meses_con_criticas_anuladas: true
 
-  # Prueba del 4-dic: el campeón con 5 semillas, cada una con su muestra de CONTINUA (experimentos/backtest.py).
-  # Nombre propio para no mezclar sus archivos de semillas con los de ponderado. Se borra después de decidir
-  ponderado_5_semillas:
-    nombre: Ponderado con 5 semillas
-    hiperparametros: experimentos/resultados/optimizacion_ponderado.json
-    clase: clase_extendida
-    meses_atras_desde: 5
-    meses_atras_hasta: 3
-    muestra_continua: 0.10
-    semillas: 5
-    hilos: 8
-    sacar_features_vacias: true
-    excluir_meses_con_criticas_anuladas: true
 
 # Cada estrategia combina un modelo y una regla que decide cuántos envíos hacer
 # (siempre a los de mayor score):
@@ -97,8 +87,8 @@ estrategias:
     modelo: ponderado
     regla: proporcion
     valor: 0.025
-  sin_baja3_proporcion:
-    modelo: sin_baja3
+  sin_baja3_reciente_proporcion:
+    modelo: sin_baja3_reciente
     regla: proporcion
     valor: 0.025
 
