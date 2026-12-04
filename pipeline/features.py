@@ -4,6 +4,9 @@ Es la única definición de las features: la usan el entrenamiento y la producci
 Para cada variable: el valor del mes, lags y deltas de 1 y 2 meses, cambios relativos contra 1 y 2 meses
 atrás y la tendencia de los últimos 4 meses. Además, sumas de las tarjetas Visa y Master.
 Si el cliente faltó un mes, el lag de ese mes queda NULL.
+Para las variables de `historia_curada` de config.yaml suma además razones contra su historia: contra el promedio de
+los 3 meses anteriores, contra el máximo de los 4 anteriores y contra el promedio de toda su historia, y el máximo y el
+rango de los últimos 6 meses. Los modelos las usan solo si tienen `historia_curada: true`.
 features_vacias lista las que vienen en NULL para todos los clientes de un mes.
 """
 import sys
@@ -11,6 +14,7 @@ from pathlib import Path
 
 import duckdb
 import pandas as pd
+import yaml
 
 from pipeline.validacion_datos import CARPETA_HISTORIA, ESQUEMA, leer_esquema
 
@@ -18,6 +22,9 @@ from pipeline.validacion_datos import CARPETA_HISTORIA, ESQUEMA, leer_esquema
 EXCLUIDAS = ["Visa_fultimo_cierre", "Master_fultimo_cierre"]
 MESES_DE_HISTORIA = 3      # la tendencia usa el mes y los 3 anteriores
 TARJETAS = ["msaldototal", "mconsumototal", "mlimitecompra", "mpagado"]
+CONFIG = Path("config.yaml")
+# Sufijos de las features de la historia curada: entrenamiento.py las saca de los modelos que no las usan
+SUFIJOS_HISTORIA_CURADA = ("_razon_promedio3", "_razon_maximo4", "_razon_historia", "_maximo6", "_rango6")
 
 
 def periodo(mes):
@@ -97,6 +104,60 @@ def calcular_features(meses, carpeta_historia=CARPETA_HISTORIA, ruta_esquema=ESQ
         FROM con_historia
         WHERE foto_mes IN ({lista_meses})
         ORDER BY foto_mes, numero_de_cliente
+    """
+    with duckdb.connect() as con:
+        features = con.execute(consulta).df()
+    curadas = historia_curada(meses, carpeta_historia)
+    if curadas is None:
+        return features
+    return features.merge(curadas, on=["numero_de_cliente", "foto_mes"], how="left")
+
+
+def variables_de_historia_curada(ruta_config=CONFIG):
+    """Lista `historia_curada` de config.yaml; vacía si no está."""
+    if not ruta_config.exists():
+        return []
+    return yaml.safe_load(ruta_config.read_text(encoding="utf-8")).get("historia_curada", [])
+
+
+def historia_curada(meses, carpeta_historia=CARPETA_HISTORIA):
+    """Razones de cada variable de la historia curada contra su propia historia, y su máximo y rango de 6 meses.
+    Usa toda la historia guardada (la razón contra la historia completa la necesita). Una razón con denominador 0 queda
+    NULL. None si config.yaml no define variables."""
+    variables = variables_de_historia_curada()
+    if not variables:
+        return None
+    hasta = max(periodo(m) for m in meses)
+    calculos = []
+    for v in variables:
+        calculos += [f'"{v}" / nullif(avg("{v}") OVER anteriores_3, 0) AS "{v}_razon_promedio3"',
+                     f'"{v}" / nullif(max("{v}") OVER anteriores_4, 0) AS "{v}_razon_maximo4"',
+                     f'"{v}" / nullif(avg("{v}") OVER toda_la_historia, 0) AS "{v}_razon_historia"',
+                     f'max("{v}") OVER ultimos_6 AS "{v}_maximo6"',
+                     f'max("{v}") OVER ultimos_6 - min("{v}") OVER ultimos_6 AS "{v}_rango6"']
+    columnas = [c.rsplit(" AS ", 1)[1] for c in calculos]
+    consulta = f"""
+        WITH datos AS (
+            SELECT numero_de_cliente, foto_mes, (foto_mes // 100) * 12 + foto_mes % 100 AS periodo,
+                   {", ".join(f'"{v}"' for v in variables)}
+            FROM read_parquet('{(carpeta_historia / "*.parquet").as_posix()}')
+            WHERE (foto_mes // 100) * 12 + foto_mes % 100 <= {hasta}
+        ),
+        con_historia AS (
+            SELECT numero_de_cliente, foto_mes, {", ".join(calculos)}
+            FROM datos
+            WINDOW anteriores_3 AS (PARTITION BY numero_de_cliente ORDER BY periodo
+                                    RANGE BETWEEN 3 PRECEDING AND 1 PRECEDING),
+                   anteriores_4 AS (PARTITION BY numero_de_cliente ORDER BY periodo
+                                    RANGE BETWEEN 4 PRECEDING AND 1 PRECEDING),
+                   toda_la_historia AS (PARTITION BY numero_de_cliente ORDER BY periodo
+                                        RANGE BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),
+                   ultimos_6 AS (PARTITION BY numero_de_cliente ORDER BY periodo
+                                 RANGE BETWEEN 5 PRECEDING AND CURRENT ROW)
+        )
+        SELECT numero_de_cliente, foto_mes, {", ".join(f"CAST({c} AS FLOAT) AS {c}" for c in columnas)}
+        FROM con_historia
+        WHERE foto_mes IN ({", ".join(str(m) for m in meses)})
     """
     with duckdb.connect() as con:
         return con.execute(consulta).df()

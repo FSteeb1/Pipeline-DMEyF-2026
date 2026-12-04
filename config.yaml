@@ -35,8 +35,8 @@ modelos:
     # Todas las bajas y esta proporción de los CONTINUA, como en la búsqueda
     muestra_continua: 0.10
     # Cuántas semillas de pipeline/semillas.py, cada una con su muestra de CONTINUA; se promedian las
-    # probabilidades. Backtest 2019 (201909 y 201910): 5 semillas 556,4 M contra 547,6 M con 1
-    semillas: 5
+    # probabilidades. Backtest 2019 (201909 y 201910): 5 semillas 556,4 M contra 547,6 M con 1. Pasa a 10 el 4-dic
+    semillas: 10
     # Medido el 3-dic: con 4, 7 y 8 hilos el entrenamiento tarda lo mismo (80-82 s)
     hilos: 8
     # Entrena sin las features que vienen en NULL para todos los clientes del mes a puntuar.
@@ -70,7 +70,7 @@ modelos:
     meses_atras_desde: 4
     meses_atras_hasta: 2
     muestra_continua: 0.10
-    semillas: 5
+    semillas: 10
     hilos: 8
     sacar_features_vacias: true
     excluir_meses_con_criticas_anuladas: true
@@ -112,6 +112,47 @@ modelos:
       - mtransferencias_recibidas_delta2
       - Visa_cconsumos_relativo1
       - Visa_mpagominimo_delta2
+
+  # Prueba del 4-dic: el ponderado con la historia curada (experimentos/backtest.py). Se borra después de decidir
+  ponderado_historia:
+    nombre: Ponderado con historia curada
+    hiperparametros: experimentos/resultados/optimizacion_ponderado.json
+    clase: clase_extendida
+    meses_atras_desde: 5
+    meses_atras_hasta: 3
+    muestra_continua: 0.10
+    semillas: 10
+    hilos: 8
+    sacar_features_vacias: true
+    excluir_meses_con_criticas_anuladas: true
+    historia_curada: true
+
+# Historia curada (pipeline/features.py): razones contra el promedio de 3 meses, el máximo de 4 y toda la historia, y
+# máximo y rango de 6 meses. Son las variables de mayor importancia del ponderado de 201910, sin las fechas, las
+# banderas y la edad y la antigüedad, que crecen solas. Solo las usan los modelos con historia_curada: true
+historia_curada:
+  - mcaja_ahorro
+  - ctrx_quarter
+  - Visa_mpagospesos
+  - mprestamos_personales
+  - mcuenta_corriente
+  - mtarjeta_visa_consumo
+  - mcuentas_saldo
+  - mpayroll
+  - ctarjeta_visa_transacciones
+  - Visa_mpagominimo
+  - cproductos
+  - cpayroll_trx
+  - mrentabilidad_annual
+  - mcaja_ahorro_dolares
+  - Visa_msaldopesos
+  - mautoservicio
+  - Visa_mconsumospesos
+  - Visa_cconsumos
+  - mttarjeta_visa_debitos_automaticos
+  - mcuenta_debitos_automaticos
+  - Master_mpagospesos
+  - Master_mpagominimo
 
 # Cada estrategia combina un modelo y una regla que decide cuántos envíos hacer
 # (siempre a los de mayor score):

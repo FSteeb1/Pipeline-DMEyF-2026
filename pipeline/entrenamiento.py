@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from pipeline.features import calcular_features, periodo
+from pipeline.features import SUFIJOS_HISTORIA_CURADA, calcular_features, periodo
 from pipeline.semillas import SEMILLAS
 from pipeline.target import CLASES
 from pipeline.validacion_datos import CARPETA_CALIDAD, ESQUEMA, guardar, leer_esquema
@@ -153,6 +153,8 @@ def entrenar(mes, nombre, config=None, sin_features=()):
     inicio = time.time()
     todos = armar_datos(meses, ajustes["clase"])
     columnas = [c for c in todos.columns if c not in CLAVE + ["clase"] and c not in sin_features]
+    if not ajustes.get("historia_curada"):
+        columnas = [c for c in columnas if not c.endswith(SUFIJOS_HISTORIA_CURADA)]
 
     carpeta = CARPETA_MODELOS / nombre / str(mes)
     # scoring promedia todos los semilla_*.txt de la carpeta: se borran los de una corrida anterior, que
