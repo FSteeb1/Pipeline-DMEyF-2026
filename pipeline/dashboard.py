@@ -131,6 +131,14 @@ def matriz_de_drift(procesados, criticas):
 
 # ---------- Armado ----------
 
+def lift(aciertos, envios, bajas, clientes):
+    """Precisión de los envíos sobre la tasa de bajas del mes: cuántas veces más BAJA+2 hay entre los contactados
+    que en toda la cartera. 1 es contactar al azar. None si falta algún dato."""
+    if not envios or aciertos is None or not bajas or not clientes:
+        return None
+    return (aciertos / envios) / (bajas / clientes)
+
+
 def describir_estrategias(config):
     """Clave, nombre del modelo, modelo y rol de cada estrategia; la campeona primero."""
     campeona = config["campeona"]
@@ -157,10 +165,16 @@ def datos_del_mes(tabla, mes, estrategias, criticas, curvas):
     bajas = valor(tabla, mes, "bajas2")
     if bajas is not None and valor(tabla, mes, "ganancia", campeona["clave"]) is not None:
         maximo = valor(tabla, mes, "ganancia_maxima_curva", campeona["modelo"])
+        envios_por = {e["clave"]: valor(tabla, mes, "envios", e["clave"]) for e in estrategias}
+        aciertos_por = {e["clave"]: valor(tabla, mes, "aciertos", e["clave"]) for e in estrategias}
         datos["medido"] = {
             "bajas": bajas, "medido_en": corrida_que_lo_mide(mes),
             "ganancia": {e["clave"]: valor(tabla, mes, "ganancia", e["clave"]) for e in estrategias},
-            "aciertos": valor(tabla, mes, "aciertos", campeona["clave"]),
+            "aciertos": aciertos_por[campeona["clave"]],
+            "envios": envios_por,
+            # Lift en el corte de la estrategia de cada modelo
+            "lift": {e["modelo"]: lift(aciertos_por[e["clave"]], envios_por[e["clave"]], bajas, datos["clientes"])
+                     for e in estrategias},
             # Mejor corte real; si el mes se midió antes de existir esa métrica, el suavizado
             "alcanzable": maximo if maximo is not None else valor(tabla, mes, "ganancia_maxima_suavizada", campeona["modelo"]),
             "auc": {e["modelo"]: valor(tabla, mes, "auc", e["modelo"]) for e in estrategias},

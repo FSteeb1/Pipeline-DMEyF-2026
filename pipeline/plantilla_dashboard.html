@@ -103,7 +103,7 @@ td.n, th.n { text-align: right; }
     <div class="columnas" id="bloque-resultado">
       <div>
         <div class="cabecera-grafico"><h3>Por mes</h3>
-          <div class="segmentos" data-grupo="metrica-resultado"><button aria-pressed="true" data-valor="ganancia">Ganancia</button><button aria-pressed="false" data-valor="eficiencia">Eficiencia</button><button aria-pressed="false" data-valor="tasa">Tasa de bajas</button></div>
+          <div class="segmentos" data-grupo="metrica-resultado"><button aria-pressed="true" data-valor="ganancia">Ganancia</button><button aria-pressed="false" data-valor="eficiencia">Eficiencia</button><button aria-pressed="false" data-valor="captura">Captura</button><button aria-pressed="false" data-valor="precision">Precisión</button><button aria-pressed="false" data-valor="tasa">Tasa de bajas</button></div>
         </div>
         <div id="g-resultado"></div>
       </div>
@@ -133,7 +133,7 @@ td.n, th.n { text-align: right; }
     <div class="columnas" id="bloque-modelo">
       <div>
         <div class="cabecera-grafico"><h3 id="titulo-modelo"></h3>
-          <div class="segmentos" data-grupo="metrica-modelo"><button aria-pressed="true" data-valor="auc">AUC</button><button aria-pressed="false" data-valor="calibracion">Calibración</button><button aria-pressed="false" data-valor="curva">Curva de ganancia</button></div>
+          <div class="segmentos" data-grupo="metrica-modelo"><button aria-pressed="true" data-valor="auc">AUC</button><button aria-pressed="false" data-valor="lift">Lift</button><button aria-pressed="false" data-valor="calibracion">Calibración</button><button aria-pressed="false" data-valor="curva">Curva de ganancia</button></div>
         </div>
         <div id="g-modelo"></div>
       </div>
@@ -236,12 +236,14 @@ function vistaNegocio() {
     $("fila-resultado").innerHTML = "";
   } else {
     const r = ultimo.medido, g = r.ganancia[ACTUAL.clave], eficiencia = Math.round(100 * g / r.alcanzable);
-    const tasa = 100 * r.bajas / ultimo.clientes;
+    const tasa = 100 * r.bajas / ultimo.clientes, envios = r.envios[ACTUAL.clave];
+    const captura = 100 * r.aciertos / r.bajas, precision = 100 * r.aciertos / envios;
     $("rotulo-resultado").textContent = `Resultado de ${nombreMes(ultimo.mes).toLowerCase()} · último mes medido`;
     $("conclusion-resultado").textContent = `${millones(g)} de ganancia, el ${eficiencia}% de lo que permitía el modelo.`;
     $("fila-resultado").innerHTML = `
-      <div class="dato"><div class="v">${miles(r.aciertos)}</div><div class="t">bajas acertadas</div><div class="d">de ${miles(r.bajas)} en el mes</div></div>
-      <div class="dato"><div class="v">${coma(tasa, 2)}%</div><div class="t">tasa de bajas</div><div class="d">BAJA+2 / clientes</div></div>
+      <div class="dato"><div class="v">${miles(r.aciertos)}</div><div class="t">bajas acertadas</div><div class="d">el ${Math.round(captura)}% de las ${miles(r.bajas)} del mes</div></div>
+      <div class="dato"><div class="v">${coma(precision)}%</div><div class="t">de los contactados se fue</div><div class="d">en toda la cartera, el ${coma(tasa, 2)}%</div></div>
+      <div class="dato"><div class="v">${r.aciertos ? coma(envios / r.aciertos) : "–"}</div><div class="t">contactos por baja acertada</div><div class="d">límite: 40</div></div>
       <div class="dato"><div class="v">${millones(suma(lista.map(x => x.medido.ganancia[ACTUAL.clave])))}</div><div class="t">acumulado</div><div class="d">${lista.length} ${lista.length === 1 ? "mes medido" : "meses medidos"}</div></div>`;
     graficoResultado(lista, ultimo);
     const pendientes = MESES.slice(0, estado.i + 1).filter(x => !lista.includes(x)).map(x => nombreMes(x.mes).toLowerCase());
@@ -255,14 +257,17 @@ function graficoResultado(lista, ultimo) {
   const metrica = estado["metrica-resultado"], x = lista.map(m => etiqueta(m.mes));
   const valores = { ganancia: lista.map(m => m.medido.ganancia[ACTUAL.clave] / 1e6),
     eficiencia: lista.map(m => 100 * m.medido.ganancia[ACTUAL.clave] / m.medido.alcanzable),
+    captura: lista.map(m => 100 * m.medido.aciertos / m.medido.bajas),
+    precision: lista.map(m => 100 * m.medido.aciertos / m.medido.envios[ACTUAL.clave]),
     tasa: lista.map(m => 100 * m.medido.bajas / m.clientes) }[metrica];
-  const formato = { ganancia: v => "$ " + coma(v) + " M", eficiencia: v => Math.round(v) + "%", tasa: v => coma(v, 2) + "%" }[metrica];
+  const formato = { ganancia: v => "$ " + coma(v) + " M", eficiencia: v => Math.round(v) + "%", captura: v => Math.round(v) + "%",
+    precision: v => coma(v) + "%", tasa: v => coma(v, 2) + "%" }[metrica];
   const trazas = [{ type: "bar", x, y: valores, showlegend: false, marker: { color: resaltar(lista, ultimo, C.tinta), cornerradius: 3 },
     text: valores.map(formato), textposition: "outside", textfont: { family: MONO, size: 12 }, hovertemplate: "%{text}<extra></extra>" }];
   if (metrica === "ganancia") trazas.push({ type: "scatter", mode: "markers", name: "Mejor corte posible", x, y: lista.map(m => m.medido.alcanzable / 1e6),
     marker: { symbol: "line-ew", size: 28, line: { color: C.alerta, width: 3 } }, hovertemplate: "$ %{y:,.1f} M<extra>Mejor corte</extra>" });
   const techo = Math.max(...valores, ...(metrica === "ganancia" ? lista.map(m => m.medido.alcanzable / 1e6) : [0])) * 1.18;
-  dibujar("g-resultado", trazas, base(300, { yaxis: { range: [0, techo], ticksuffix: { ganancia: " M", eficiencia: "%", tasa: "%" }[metrica] } }));
+  dibujar("g-resultado", trazas, base(300, { yaxis: { range: [0, techo], ticksuffix: { ganancia: " M", eficiencia: "%", captura: "%", precision: "%", tasa: "%" }[metrica] } }));
 }
 
 function vistaAlternativo(lista) {
@@ -328,15 +333,26 @@ function vistaModelo() {
       annotations: [{ xref: "paper", x: 1, y: DATOS.limite_segundos / 60, yshift: 10, xanchor: "right", text: "límite", showarrow: false, font: { family: MONO, size: 12, color: C.alerta } }] } }));
 }
 
+const SERIES_MODELO = {
+  auc: { titulo: "AUC por mes", conclusion: "Capacidad de cada modelo para ordenar a los clientes según su riesgo.",
+    lectura: "<p>1 es un orden perfecto; 0,5, el azar. Mira todo el ranking, no solo el corte.</p>", hover: "%{y:.3f}", yaxis: { tickformat: ".3f" }, referencia: null },
+  lift: { titulo: "Lift en el corte", conclusion: "Cuántas veces más bajas hay entre los contactados que en toda la cartera.",
+    lectura: "<p>Precisión de los envíos dividida por la tasa de bajas del mes, en el corte de cada estrategia. 1× es contactar al azar.</p>",
+    hover: "%{y:.1f}×", yaxis: { rangemode: "tozero", ticksuffix: "×" }, referencia: 1 },
+  calibracion: { titulo: "Bajas esperadas sobre reales", conclusion: "Cuánto se acerca la probabilidad informada a las bajas que hubo.",
+    lectura: "<p>1× es una probabilidad bien calibrada. Los envíos no dependen de ella: salen del orden.</p>", hover: "%{y:.2f}×",
+    yaxis: { rangemode: "tozero", ticksuffix: "×" }, referencia: 1 },
+};
 function graficoSerie(lista, metrica) {
-  const auc = metrica === "auc", x = lista.map(m => etiqueta(m.mes));
-  $("titulo-modelo").textContent = auc ? "AUC por mes" : "Bajas esperadas sobre reales";
-  $("conclusion-modelo").textContent = auc ? "Capacidad de cada modelo para ordenar a los clientes según su riesgo." : "Cuánto se acerca la probabilidad informada a las bajas que hubo.";
-  $("lectura-modelo").innerHTML = auc ? "<p>1 es un orden perfecto; 0,5, el azar.</p>" : "<p>1× es una probabilidad bien calibrada. Los envíos no dependen de ella: salen del orden.</p>";
-  const trazas = EST.map(e => ({ type: "scatter", mode: "lines+markers", name: e.nombre, x, y: lista.map(m => m.medido[metrica][e.modelo]),
-    line: { color: e.color, width: 2.5 }, marker: { size: 8, line: { color: "#fff", width: 2 } }, hovertemplate: auc ? "%{y:.3f}" : "%{y:.2f}×" }));
-  dibujar("g-modelo", trazas, base(300, { yaxis: auc ? { tickformat: ".3f" } : { rangemode: "tozero", ticksuffix: "×" }, layout: {
-    shapes: auc ? [] : [{ type: "line", xref: "paper", x0: 0, x1: 1, y0: 1, y1: 1, line: { color: C.tinta, width: 1, dash: "dot" } }] } }));
+  const s = SERIES_MODELO[metrica], x = lista.map(m => etiqueta(m.mes));
+  $("titulo-modelo").textContent = s.titulo;
+  $("conclusion-modelo").textContent = s.conclusion;
+  $("lectura-modelo").innerHTML = s.lectura;
+  // Un mes medido antes de existir la métrica no la trae: queda como hueco
+  const trazas = EST.map(e => ({ type: "scatter", mode: "lines+markers", name: e.nombre, x, y: lista.map(m => (m.medido[metrica] || {})[e.modelo]),
+    line: { color: e.color, width: 2.5 }, marker: { size: 8, line: { color: "#fff", width: 2 } }, hovertemplate: s.hover }));
+  dibujar("g-modelo", trazas, base(300, { yaxis: s.yaxis, layout: {
+    shapes: s.referencia === null ? [] : [{ type: "line", xref: "paper", x0: 0, x1: 1, y0: s.referencia, y1: s.referencia, line: { color: C.tinta, width: 1, dash: "dot" } }] } }));
 }
 
 function graficoCurva(ultimo) {
