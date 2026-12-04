@@ -281,13 +281,13 @@ function vistaAlternativo(lista) {
   }
   const dif = pares.map(m => m.medido.ganancia[alt.clave] - m.medido.ganancia[ACTUAL.clave]);
   const regla = DATOS.regla, ultimos = dif.slice(-regla.meses_mirados), ganados = ultimos.filter(d => d > 0).length;
-  const cumple = ultimos.length === regla.meses_mirados && ganados >= regla.meses_ganados && suma(ultimos) > 0;
+  const cumple = ultimos.length === regla.meses_mirados && ganados >= regla.meses_ganados && suma(ultimos) > (regla.margen_acumulado || 0);
   $("conclusion-alternativo").textContent = cumple ? `${alt.nombre} cumple la regla de cambio: conviene evaluar reemplazar al modelo actual.`
     : ultimos.length < regla.meses_mirados ? `${alt.nombre}: todavía en observación.` : `${alt.nombre} no supera al modelo actual: se mantiene el actual.`;
   const acum = suma(dif);
   $("fila-alternativo").innerHTML = `
     <div class="dato"><div class="v">${acum >= 0 ? "+" : "−"} ${millones(Math.abs(acum))}</div><div class="t">diferencia acumulada</div><div class="d">contra el modelo actual</div></div>
-    <div class="dato"><div class="v">${dif.filter(d => d > 0).length} de ${dif.length}</div><div class="t">meses en que fue mejor</div><div class="d">regla: ${regla.meses_ganados} de los últimos ${regla.meses_mirados}</div></div>`;
+    <div class="dato"><div class="v">${dif.filter(d => d > 0).length} de ${dif.length}</div><div class="t">meses en que fue mejor</div><div class="d">regla: ${regla.meses_ganados} de los últimos ${regla.meses_mirados}${regla.margen_acumulado ? ` y más de ${millones(regla.margen_acumulado)} en la suma` : ""}</div></div>`;
   const acumulada = estado["vista-diferencia"] === "acumulada";
   const y = (acumulada ? dif.map((_, i) => suma(dif.slice(0, i + 1))) : dif).map(v => v / 1e6);
   const ruido = DATOS.ruido / 1e6, techo = Math.max(ruido * 1.6, ...y.map(Math.abs)) * 1.25;

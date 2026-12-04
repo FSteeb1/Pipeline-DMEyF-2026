@@ -211,7 +211,10 @@ estrategias:
 campeona: ponderado_proporcion
 
 # Una retadora pasa a candidata si gana en al menos `meses_ganados` de los últimos
-# `meses_mirados` meses medidos y también en el acumulado de esos meses.
+# `meses_mirados` meses medidos y si además el acumulado de esos meses supera `margen_acumulado` (en pesos).
+# El margen es el ruido medido en 2019: dos modelos equivalentes difieren unos 6 M. Sin él, la regla se
+# cumplía con diferencias de un cliente por mes (4-dic).
 cambio_de_campeona:
   meses_mirados: 4
   meses_ganados: 3
+  margen_acumulado: 6000000
