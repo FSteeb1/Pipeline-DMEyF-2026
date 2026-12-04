@@ -172,21 +172,6 @@ modelos:
     sacar_features_vacias: true
     excluir_meses_con_criticas_anuladas: true
     sacar_derivadas_de_fechas: true
-  # Prueba del 4-dic: el competidor con limpieza de CONTINUA dudosos (experimentos/backtest.py). Se borra después
-  sin_baja3_reciente_limpio:
-    nombre: Sin BAJA+3 reciente con limpieza
-    hiperparametros: experimentos/resultados/optimizacion_sin_baja3_reciente.json
-    clase: clase_ternaria
-    meses_atras_desde: 4
-    meses_atras_hasta: 2
-    muestra_continua: 0.10
-    semillas: 10
-    hilos: 8
-    sacar_features_vacias: true
-    excluir_meses_con_criticas_anuladas: true
-    sacar_derivadas_de_fechas: true
-    # Saca los CONTINUA que un modelo que no los vio considera bajas con probabilidad mayor a este valor
-    limpiar_continua: 0.5
 
 # Historia curada (pipeline/features.py): razones contra el promedio de 3 meses, el máximo de 4 y toda la historia, y
 # máximo y rango de 6 meses. Son las variables de mayor importancia del ponderado de 201910, sin las fechas, las

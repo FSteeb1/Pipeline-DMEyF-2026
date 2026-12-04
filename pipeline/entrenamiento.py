@@ -95,7 +95,10 @@ def leer_hiperparametros(ruta):
 
 
 def pesos_por_clase(clase, pesos):
-    """BAJA+2 y CONTINUA pesan 1. Las demás clases pesan lo que eligió la búsqueda."""
+    """BAJA+2 y CONTINUA pesan 1. Las demás clases pesan lo que eligió la búsqueda.
+    Un modelo sin clases con peso (solo BAJA+2) pesa 1 en todas las filas."""
+    if not pesos:
+        return np.ones(len(clase))
     return np.select([clase == c for c in pesos], list(pesos.values()), 1.0)
 
 
@@ -138,35 +141,6 @@ def columnas_del_modelo(columnas, ajustes, sin_features=()):
     return columnas
 
 
-def limpiar_continua(todos, columnas, params, arboles, pesos, ajustes):
-    """Saca los CONTINUA dudosos: los que un modelo que no los vio considera probables bajas.
-
-    Se sortea la muestra de la primera semilla y se parte en dos mitades. Con cada mitad se entrena un modelo y se
-    puntúa a los CONTINUA que ese modelo no vio: los de la otra mitad y los que no entraron a la muestra. La
-    probabilidad se corrige por el submuestreo de CONTINUA, y los que superan `limpiar_continua` se sacan de todas
-    las semillas. Las bajas nunca se tocan."""
-    umbral, muestra = ajustes["limpiar_continua"], ajustes["muestra_continua"]
-    datos = muestrear(todos, muestra, SEMILLAS[0])
-    mitad = np.random.default_rng(SEMILLAS[1]).random(len(datos)) < 0.5
-    es_continua = (todos["clase"] == "CONTINUA").to_numpy()
-    probabilidad = np.full(len(todos), np.nan)
-    en_a = todos.index.isin(datos.index[mitad])
-    for entrena in (mitad, ~mitad):
-        parte = datos[entrena]
-        clase = parte["clase"].to_numpy()
-        modelo = lgb.train({**params, "seed": SEMILLAS[0]},
-                           lgb.Dataset(parte[columnas], label=np.isin(clase, ["BAJA+2", *pesos]).astype(int),
-                                       weight=pesos_por_clase(clase, pesos)), num_boost_round=arboles)
-        # Cada CONTINUA se puntúa con el modelo de la mitad que no lo contiene
-        no_vistos = es_continua & (~en_a if entrena is mitad else en_a)
-        probabilidad[no_vistos] = modelo.predict(todos.loc[no_vistos, columnas])
-    # El modelo vio solo una parte de los CONTINUA, así que su probabilidad sale inflada: se corrigen los odds
-    odds = probabilidad / (1 - probabilidad) * muestra
-    dudosos = es_continua & (odds / (1 + odds) > umbral)
-    print(f"  limpieza: {int(dudosos.sum())} CONTINUA dudosos fuera del entrenamiento", flush=True)
-    return todos[~dudosos], int(dudosos.sum())
-
-
 def anotar_en_registro(fila):
     registro = pd.DataFrame([fila])
     if REGISTRO.exists() and REGISTRO.stat().st_size > 0:
@@ -193,9 +167,6 @@ def entrenar(mes, nombre, config=None, sin_features=()):
     inicio = time.time()
     todos = armar_datos(meses, ajustes["clase"])
     columnas = columnas_del_modelo(todos.columns, ajustes, sin_features)
-    limpiados = 0
-    if ajustes.get("limpiar_continua"):
-        todos, limpiados = limpiar_continua(todos, columnas, params, arboles, pesos, ajustes)
 
     carpeta = CARPETA_MODELOS / nombre / str(mes)
     # scoring promedia todos los semilla_*.txt de la carpeta: se borran los de una corrida anterior, que
@@ -221,7 +192,7 @@ def entrenar(mes, nombre, config=None, sin_features=()):
     anotar_en_registro({
         "fecha": datetime.now().isoformat(timespec="seconds"), "modelo": nombre, "mes_a_predecir": mes,
         "meses_entrena": " ".join(str(m) for m in meses), "filas": filas[0], "features": len(columnas),
-        "features_sacadas": len(sin_features), "continua_limpiados": limpiados, "arboles": arboles, "semillas": len(archivos),
+        "features_sacadas": len(sin_features), "arboles": arboles, "semillas": len(archivos),
         "hiperparametros": ajustes["hiperparametros"], "prueba": prueba, "segundos": segundos,
         "carpeta": carpeta.as_posix()})
     print(f"{nombre} para {mes}: {len(archivos)} modelos con {meses}, {filas[0]} filas por modelo, "
