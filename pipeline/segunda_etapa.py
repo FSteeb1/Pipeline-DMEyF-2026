@@ -5,19 +5,29 @@ BAJA+2 anda cerca del 2,5% a partir del cual contactar deja de convenir: ahí el
 Un modelo chico se entrena con la franja de meses con clase conocida, partiendo del score fuera de muestra del campeón
 (el que les dio un modelo que no vio su clase), y aprende a corregir ese orden. En el mes a puntuar reordena la franja:
 no cambia los valores del score, cambia a quién le toca cada uno. Los clientes de fuera de la franja no se mueven.
+En producción es un modelo más de config.yaml (segunda_etapa_de: el modelo base): correr_mes.py la aplica después de
+puntuar el modelo base, con los scores guardados de m-3 y m-2.
 """
+from pathlib import Path
+
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
 
-from pipeline.features import features_vacias
+from pipeline.entrenamiento import mes_de_periodo
+from pipeline.features import calcular_features, features_vacias, periodo
+from pipeline.scoring import CARPETA_PREDICCIONES, MESES_HASTA_CONOCIDO, guardar_tabla, leer_clase
+from pipeline.semillas import SEMILLAS
 
 # Modelo chico y muy regularizado: la franja de dos meses son unas 9.000 filas con unas 250 BAJA+2
 PARAMETROS = {"objective": "binary", "learning_rate": 0.03, "num_leaves": 4, "min_data_in_leaf": 200,
               "feature_fraction": 0.3, "lambda_l2": 20.0, "max_bin": 63, "verbosity": -1}
 RONDAS = 100
 NO_SON_VARIABLES = ["numero_de_cliente", "foto_mes", "score", "clase_ternaria"]
+# El pipeline arranca en 202001: para entrenar en 202001 a 202003 faltan los scores guardados de 201910 a 201912.
+# Se toman los que guardó experimentos/franja_dudosa.py, del mismo campeón y también fuera de muestra
+CARPETA_RESPALDO = Path("datos/scores_fuera_de_muestra")
 
 
 def logit(probabilidad):
@@ -95,3 +105,51 @@ def reordenar(tabla, modelos, calibracion, variables, franja):
     score = tabla["score"].to_numpy().copy()
     score[indices] = reordenado
     return tabla.assign(score=score)
+
+
+def score_guardado(mes, modelo_base):
+    """Score fuera de muestra del modelo base para `mes`: el que guardó el pipeline al procesarlo o, si el mes es
+    anterior al pipeline, el de CARPETA_RESPALDO. None si no hay ninguno."""
+    for ruta in (CARPETA_PREDICCIONES / modelo_base / f"{mes}.parquet", CARPETA_RESPALDO / f"{mes}.parquet"):
+        if ruta.exists():
+            return pd.read_parquet(ruta)[["numero_de_cliente", "score"]]
+    return None
+
+
+def aplicar_segunda_etapa(mes, nombre, predicciones, features, config):
+    """Reordena la franja del modelo base para `mes` y guarda el resultado como predicciones del modelo `nombre`.
+
+    predicciones: {modelo: tabla del mes} de correr_mes.py; features: las de calcular_features del mes.
+    Entrena con la franja de m-3 y m-2, cuya BAJA+2 ya se conoce. Si falta el score guardado de alguno de esos
+    meses, devuelve el orden del modelo base sin tocar y lo avisa."""
+    ajustes = config["modelos"][nombre]
+    base = predicciones[ajustes["segunda_etapa_de"]]
+    franja = tuple(ajustes["franja"])
+    meses = [mes_de_periodo(periodo(mes) - atras) for atras in (MESES_HASTA_CONOCIDO + 1, MESES_HASTA_CONOCIDO)]
+    guardados = {m: score_guardado(m, ajustes["segunda_etapa_de"]) for m in meses}
+
+    if any(g is None for g in guardados.values()):
+        faltan = [m for m, g in guardados.items() if g is None]
+        print(f"ATENCIÓN: {nombre} sin scores guardados de {faltan}: queda igual que {ajustes['segunda_etapa_de']}",
+              flush=True)
+        resultado = base[["numero_de_cliente", "score", "probabilidad"]].copy()
+    else:
+        de_antes = calcular_features(meses)
+        tablas = [guardados[m].merge(leer_clase(m), on="numero_de_cliente")
+                  .merge(de_antes[de_antes["foto_mes"] == m], on="numero_de_cliente") for m in meses]
+        del_mes = base[["numero_de_cliente", "score"]].merge(features[features["foto_mes"] == mes],
+                                                              on="numero_de_cliente")
+        variables = sin_vacias(ajustes["variables"], tablas + [del_mes])
+        modelos, calibracion = entrenar(filas_para_entrenar(tablas, franja), variables,
+                                        SEMILLAS[:ajustes["semillas"]])
+        reordenada = reordenar(del_mes, modelos, calibracion, variables, franja)
+        resultado = base[["numero_de_cliente"]].merge(reordenada[["numero_de_cliente", "score"]],
+                                                      on="numero_de_cliente", how="left")
+        # La probabilidad sigue al score: el valor de score que recibe un cliente trae la probabilidad de ese valor
+        orden = np.argsort(base["score"].to_numpy(), kind="stable")
+        resultado["probabilidad"] = np.interp(resultado["score"].to_numpy(), base["score"].to_numpy()[orden],
+                                              base["probabilidad"].to_numpy()[orden])
+        print(f"{nombre} para {mes}: franja {franja[0]:.1%}–{franja[1]:.1%}, entrenada con {meses}, "
+              f"{len(variables)} variables", flush=True)
+    guardar_tabla(resultado, CARPETA_PREDICCIONES / nombre / f"{mes}.parquet")
+    return resultado

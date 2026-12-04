@@ -1,7 +1,7 @@
 """Procesa un mes de punta a punta: python correr_mes.py input/<yyyymm>.csv
 
 Etapas: ingesta; validación de datos; clases; features; entrenamiento, scoring y calibración de cada modelo;
-decisión de envíos; desempeño real de m-2, cuyas bajas ya se conocen; métricas; y dashboard. Mide el tiempo de cada etapa.
+segundas etapas que reordenan el score de un modelo; decisión de envíos; desempeño real de m-2, cuyas bajas ya se conocen; métricas; y dashboard. Mide el tiempo de cada etapa.
 Si todas las etapas hasta las métricas terminan, anota el mes en datos/meses_procesados.csv; si una falla, frena y
 el mes se puede volver a correr. El dashboard va después de anotar el mes: si falla, la salida ya está lista.
 Antes de empezar avisa si hay otros procesos usando CPU.
@@ -20,6 +20,7 @@ from pipeline.features import calcular_features, features_vacias
 from pipeline.ingesta import MESES_PROCESADOS, ingestar
 from pipeline.reporte import agregar_metricas
 from pipeline.scoring import mes_conocido, puntuar
+from pipeline.segunda_etapa import aplicar_segunda_etapa
 from pipeline.target import calcular_clases
 from pipeline.validacion_datos import validar
 
@@ -92,10 +93,15 @@ def correr_mes(ruta_csv):
     criticas = [v for v in config.get("variables_criticas", []) if v in validacion["anuladas"]]
 
     predicciones = {}
-    for modelo in sorted({e["modelo"] for e in config["estrategias"].values()}):
+    modelos = sorted({e["modelo"] for e in config["estrategias"].values()})
+    for modelo in [m for m in modelos if "segunda_etapa_de" not in config["modelos"][m]]:
         sacar = vacias if config["modelos"][modelo].get("sacar_features_vacias") else []
         reloj.medir(f"entrenamiento_{modelo}", entrenar, mes, modelo, config, sacar)
         predicciones[modelo] = reloj.medir(f"scoring_{modelo}", puntuar, mes, modelo, features)
+    # Las segundas etapas van después: reordenan el score de un modelo ya puntuado
+    for modelo in [m for m in modelos if "segunda_etapa_de" in config["modelos"][m]]:
+        predicciones[modelo] = reloj.medir(f"segunda_etapa_{modelo}", aplicar_segunda_etapa, mes, modelo,
+                                           predicciones, features, config)
     decisiones = reloj.medir("decision", decidir, mes, predicciones, config)
     # Cuánto cambió la distribución del score contra el mes anterior: no necesita esperar las bajas
     estabilidad = estabilidad_del_score(mes)

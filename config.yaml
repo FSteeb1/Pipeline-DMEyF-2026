@@ -76,6 +76,43 @@ modelos:
     excluir_meses_con_criticas_anuladas: true
 
 
+  # Segunda etapa sobre el ponderado (pipeline/segunda_etapa.py): reordena la franja dudosa de su ranking con un
+  # modelo chico entrenado con la franja de m-3 y m-2. No entrena un modelo propio. Backtest 2019 (201909 y 201910):
+  # -3,3 M contra el ponderado; queda como estrategia para seguir en 2020, sin reemplazar al campeón
+  ponderado_reordenado:
+    nombre: Ponderado reordenado
+    segunda_etapa_de: ponderado
+    # Del 1,5% al 5% de la cartera: donde la tasa de BAJA+2 anda cerca del 2,5% (diagnóstico de 201906 a 201910)
+    franja: [0.015, 0.05]
+    semillas: 5
+    # Las 25 que más usa la segunda etapa entrenada con todas las variables en la franja de 201906 y 201907
+    variables:
+      - mcaja_ahorro_dolares_tendencia4
+      - Visa_mconsumospesos_delta1
+      - mcaja_ahorro_dolares
+      - Visa_mconsumototal_delta1
+      - mprestamos_personales_tendencia4
+      - mcomisiones_mantenimiento_lag2
+      - mrentabilidad
+      - mcaja_ahorro_dolares_relativo2
+      - cliente_antiguedad_relativo2
+      - Visa_mpagospesos_lag1
+      - mcuentas_saldo_relativo1
+      - ccomisiones_mantenimiento_lag2
+      - Visa_mfinanciacion_limite_lag2
+      - Master_mlimitecompra_lag1
+      - Visa_mpagospesos_lag2
+      - Visa_mconsumosdolares_tendencia4
+      - Master_mpagospesos_tendencia4
+      - Visa_fechaalta_relativo1
+      - Visa_mfinanciacion_limite
+      - mcuenta_debitos_automaticos_lag2
+      - mautoservicio_lag1
+      - mrentabilidad_tendencia4
+      - mtransferencias_recibidas_delta2
+      - Visa_cconsumos_relativo1
+      - Visa_mpagominimo_delta2
+
 # Cada estrategia combina un modelo y una regla que decide cuántos envíos hacer
 # (siempre a los de mayor score):
 #   proporcion: esa proporción de los clientes del mes
@@ -89,6 +126,10 @@ estrategias:
     valor: 0.025
   sin_baja3_reciente_proporcion:
     modelo: sin_baja3_reciente
+    regla: proporcion
+    valor: 0.025
+  ponderado_reordenado_proporcion:
+    modelo: ponderado_reordenado
     regla: proporcion
     valor: 0.025
 
