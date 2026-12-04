@@ -2,23 +2,32 @@
 
 Cuando llega el mes m se conoce la BAJA+2 de m-2. Para ese mes calcula con lo que se guardó al procesarlo:
 - por estrategia: envíos, BAJA+2 acertadas y ganancia realizada;
-- por modelo: AUC, máximo de la curva de ganancia suavizada y sus envíos, y cuántas BAJA+2 esperaba
-  la probabilidad calibrada (la suma de las probabilidades), para comparar con cuántas hubo;
+- por modelo: AUC, máximo de la curva de ganancia (sin suavizar y suavizada) y sus envíos, y cuántas
+  BAJA+2 esperaba la probabilidad calibrada (la suma de las probabilidades), para comparar con cuántas hubo;
+  además guarda la curva de ganancia en reportes/curvas_ganancia.csv;
 - del mes: cuántas BAJA+2 hubo y la ganancia máxima posible (todas acertadas, sin envíos de más).
 Las filas van a la tabla de métricas (pipeline/reporte.py).
+estabilidad_del_score compara la distribución del score del mes procesado con la del mes anterior (PSI):
+es el primer aviso de que algo cambió, sin esperar dos meses a conocer las bajas.
 Uso suelto, para meses ya procesados: python -m pipeline.desempeno <yyyymm medido> [...]
 """
 import sys
 
 import duckdb
+import numpy as np
 from sklearn.metrics import roc_auc_score
 
 from pipeline.decision import CARPETA_DECISIONES
 from pipeline.entrenamiento import mes_de_periodo
 from pipeline.features import periodo
-from pipeline.ganancia import COSTO_ESTIMULO, GANANCIA_ACIERTO, ganancia_suavizada
-from pipeline.reporte import agregar_metricas
+from pipeline.ganancia import COSTO_ESTIMULO, GANANCIA_ACIERTO, ganancia_acumulada, ganancia_suavizada
+from pipeline.ingesta import mes_anterior
+from pipeline.reporte import agregar_metricas, guardar_curva
 from pipeline.scoring import CARPETA_PREDICCIONES, MESES_HASTA_CONOCIDO, leer_clase
+from pipeline.validacion_datos import calcular_psi
+
+# La curva de ganancia se guarda cada PASO_CURVA envíos, hasta HASTA_CURVA
+PASO_CURVA, HASTA_CURVA = 100, 15_000
 
 
 def leer(ruta):
@@ -54,10 +63,28 @@ def medir(mes):
         tabla = leer(ruta).merge(real, on="numero_de_cliente", how="left")
         score, es_baja2 = tabla["score"].to_numpy(), tabla["baja2"].to_numpy()
         maximo, envios = ganancia_suavizada(score, es_baja2)
+        curva = ganancia_acumulada(score, es_baja2)
         filas += [(mes, modelo, "auc", roc_auc_score(es_baja2, score)),
                   (mes, modelo, "ganancia_maxima_suavizada", maximo),
-                  (mes, modelo, "envios_del_maximo", envios)]
+                  (mes, modelo, "envios_del_maximo", envios),
+                  # El máximo sin suavizar es el mejor corte que hubo de verdad: la ganancia real nunca lo supera
+                  (mes, modelo, "ganancia_maxima_curva", float(curva.max())),
+                  (mes, modelo, "envios_del_maximo_curva", int(curva.argmax()) + 1)]
         filas.append((mes, modelo, "bajas2_esperadas", float(tabla["probabilidad"].sum())))
+        puntos = np.arange(PASO_CURVA, min(HASTA_CURVA, len(curva)) + 1, PASO_CURVA)
+        guardar_curva(mes, modelo, puntos, curva[puntos - 1])
+    return filas
+
+
+def estabilidad_del_score(mes):
+    """Filas (mes, modelo, "psi_score", valor): PSI del score del mes contra el del mes anterior, por modelo.
+    Sin fila si el modelo no tiene predicciones del mes anterior."""
+    filas = []
+    for ruta in sorted(CARPETA_PREDICCIONES.glob(f"*/{mes}.parquet")):
+        anterior = ruta.parent / f"{mes_anterior(mes)}.parquet"
+        if anterior.exists():
+            psi = calcular_psi(leer(anterior)["score"].to_numpy(), leer(ruta)["score"].to_numpy())
+            filas.append((mes, ruta.parent.name, "psi_score", psi))
     return filas
 
 

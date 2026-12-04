@@ -14,7 +14,7 @@ from datetime import datetime
 
 from pipeline.dashboard import armar_dashboard
 from pipeline.decision import decidir
-from pipeline.desempeno import medir
+from pipeline.desempeno import estabilidad_del_score, medir
 from pipeline.entrenamiento import entrenar, leer_config
 from pipeline.features import calcular_features, features_vacias
 from pipeline.ingesta import MESES_PROCESADOS, ingestar
@@ -97,6 +97,8 @@ def correr_mes(ruta_csv):
         reloj.medir(f"entrenamiento_{modelo}", entrenar, mes, modelo, config, sacar)
         predicciones[modelo] = reloj.medir(f"scoring_{modelo}", puntuar, mes, modelo, features)
     decisiones = reloj.medir("decision", decidir, mes, predicciones, config)
+    # Cuánto cambió la distribución del score contra el mes anterior: no necesita esperar las bajas
+    estabilidad = estabilidad_del_score(mes)
     # Cuando llega m se conocen las bajas de m-2: su desempeño real
     medidas = reloj.medir("desempeno", medir, mes_conocido(mes))
 
@@ -107,12 +109,14 @@ def correr_mes(ruta_csv):
                         (mes, None, "clientes", ingesta["clientes"]),
                         (mes, None, "variables_anuladas", len(validacion["anuladas"])),
                         (mes, None, "variables_faltantes", len(validacion["faltantes"])),
+                        # Proporción de los clientes del mes anterior que siguen; sin dato en el primer mes
+                        (mes, None, "permanencia", (validacion["clientes"] or {}).get("permanencia")),
                         (mes, None, "variables_criticas_anuladas", len(criticas)),
                         (mes, None, "variables_con_aviso", len(validacion["avisos"])),
                         (mes, None, "features_vacias", len(vacias)),
                         (mes, None, "features_vacias_mes_conocido", len(vacias_conocido))]
                      + [(mes, estrategia, "envios", int(n)) for estrategia, n in envios.items()]
-                     + medidas)
+                     + estabilidad + medidas)
     # El mes se anota antes del dashboard: si el dashboard falla, la salida ya está lista y no hay que reprocesar
     anotar_procesado(mes, ingesta["sha256"], total)
     try:
