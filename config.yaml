@@ -66,7 +66,7 @@ modelos:
   # Retador desde el 4-dic, más distinto del campeón que sin_baja3: sin BAJA+3, ventana m-4 a m-2 (la clase
   # ternaria de m-2 ya se conoce al llegar m) y max_bin 255 (en su búsqueda). Backtest 2019 (201909 y
   # 201910): 542,1 M contra 543,2 M de sin_baja3 con las mismas reglas.
-  # Su probabilidad se calibra en m-2, que está en su entrenamiento: no cambia los envíos, que salen del score
+  # Su probabilidad se calibra con el score que guardó el pipeline para m-2, de un modelo que no vio ese mes
   sin_baja3_reciente:
     nombre: Sin BAJA+3 reciente
     hiperparametros: experimentos/resultados/optimizacion_sin_baja3_reciente.json

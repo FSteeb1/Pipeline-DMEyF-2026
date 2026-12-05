@@ -8,8 +8,6 @@ no cambia los valores del score, cambia a quién le toca cada uno. Los clientes 
 En producción es un modelo más de config.yaml (segunda_etapa_de: el modelo base): correr_mes.py la aplica después de
 puntuar el modelo base, con los scores guardados de m-3 y m-2.
 """
-from pathlib import Path
-
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
@@ -17,7 +15,7 @@ from sklearn.linear_model import LogisticRegression
 
 from pipeline.entrenamiento import mes_de_periodo
 from pipeline.features import calcular_features, features_vacias, periodo
-from pipeline.scoring import CARPETA_PREDICCIONES, MESES_HASTA_CONOCIDO, guardar_tabla, leer_clase
+from pipeline.scoring import CARPETA_PREDICCIONES, MESES_HASTA_CONOCIDO, guardar_tabla, leer_clase, score_guardado
 from pipeline.semillas import SEMILLAS
 
 # Modelo chico y muy regularizado: la franja de dos meses son unas 9.000 filas con unas 250 BAJA+2
@@ -25,9 +23,6 @@ PARAMETROS = {"objective": "binary", "learning_rate": 0.03, "num_leaves": 4, "mi
               "feature_fraction": 0.3, "lambda_l2": 20.0, "max_bin": 63, "verbosity": -1}
 RONDAS = 100
 NO_SON_VARIABLES = ["numero_de_cliente", "foto_mes", "score", "clase_ternaria"]
-# El pipeline arranca en 202001: para entrenar en 202001 a 202003 faltan los scores guardados de 201910 a 201912.
-# Se toman los que guardó experimentos/franja_dudosa.py en una subcarpeta por modelo, también fuera de muestra
-CARPETA_RESPALDO = Path("datos/scores_fuera_de_muestra")
 
 
 def logit(probabilidad):
@@ -105,15 +100,6 @@ def reordenar(tabla, modelos, calibracion, variables, franja):
     score = tabla["score"].to_numpy().copy()
     score[indices] = reordenado
     return tabla.assign(score=score)
-
-
-def score_guardado(mes, modelo_base):
-    """Score fuera de muestra del modelo base para `mes`: el que guardó el pipeline al procesarlo o, si el mes es
-    anterior al pipeline, el de CARPETA_RESPALDO. None si no hay ninguno."""
-    for ruta in (CARPETA_PREDICCIONES / modelo_base / f"{mes}.parquet", CARPETA_RESPALDO / modelo_base / f"{mes}.parquet"):
-        if ruta.exists():
-            return pd.read_parquet(ruta)[["numero_de_cliente", "score"]]
-    return None
 
 
 def aplicar_segunda_etapa(mes, nombre, predicciones, features, config):

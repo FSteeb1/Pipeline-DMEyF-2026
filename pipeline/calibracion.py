@@ -1,12 +1,11 @@
 """Traducción del score del modelo a probabilidad de BAJA+2.
 
-Se aprende en el mes conocido (m-2): el modelo de m no lo vio al entrenar y su BAJA+2 ya se sabe.
+Se aprende en el mes conocido (m-2), cuya BAJA+2 ya se sabe.
 Tres métodos, para comparar cuál funciona mejor:
 - grupos: los clientes ordenados por score, en grupos de igual tamaño; cada grupo recibe su tasa de BAJA+2.
 - isotonica: regresión isotónica (a mayor score, mayor o igual probabilidad).
 - platt: regresión logística sobre el log-odds del score.
-En producción solo se usa platt_nivel_largo, pero los tres métodos quedan para el backtest (experimentos/backtest.py).
-igualar_media todavía no se usa en producción: experimentos/calibracion_2019.py la compara con corregir_nivel.
+En producción solo se usa platt_media_larga, pero los tres métodos quedan para el backtest (experimentos/backtest.py).
 """
 import numpy as np
 from sklearn.isotonic import IsotonicRegression
@@ -59,11 +58,11 @@ def sigmoide(x):
     return 1 / (1 + np.exp(-x))
 
 
-def igualar_media(probabilidad, tasa_objetivo):
-    """Corre todas las probabilidades la misma cantidad en log-odds hasta que su promedio sea `tasa_objetivo`.
+def corrimiento_para_media(probabilidad, tasa_objetivo):
+    """Cuánto hay que correr todas las probabilidades en log-odds para que su promedio sea `tasa_objetivo`.
 
-    El corrimiento se busca por bisección entre -30 y 30: si el promedio queda alto, se baja, y si queda bajo,
-    se sube. log_odds acota los valores entre -13,8 y 13,8, así que en ese intervalo el promedio va de casi 0
+    Se busca por bisección entre -30 y 30: si el promedio queda alto, se baja, y si queda bajo, se sube.
+    log_odds acota los valores entre -13,8 y 13,8, así que en ese intervalo el promedio va de casi 0
     a casi 1 y cualquier tasa razonable queda adentro.
     """
     base = log_odds(probabilidad)
@@ -75,14 +74,22 @@ def igualar_media(probabilidad, tasa_objetivo):
             arriba = medio
         else:
             abajo = medio
-    return sigmoide(base + (abajo + arriba) / 2)
+    return (abajo + arriba) / 2
 
 
-def platt_nivel_largo(score, es_baja2, tasa_larga):
-    """Platt ajustado en el mes conocido, corregido para que la tasa de BAJA+2 sea `tasa_larga`.
+def igualar_media(probabilidad, tasa_objetivo):
+    """Corre todas las probabilidades la misma cantidad en log-odds hasta que su promedio sea `tasa_objetivo`."""
+    return sigmoide(log_odds(probabilidad) + corrimiento_para_media(probabilidad, tasa_objetivo))
+
+
+def platt_media_larga(score_de_calibracion, es_baja2, score_del_mes, tasa_larga):
+    """Platt ajustado en el mes conocido (la forma), corrido para que el promedio del mes sea `tasa_larga` (el nivel).
 
     La tasa de un solo mes salta mucho y no anticipa la del siguiente; la forma de la curva sí se aprovecha.
+    Elegido con 2019 (experimentos/calibracion_2019.py, 5-dic): igualar la media tuvo mejor Brier que correr
+    desde la tasa del mes de calibración en 201909 y apenas peor en 201910, con los dos modelos.
+    Devuelve la función que traduce, con el corrimiento fijo: el mes conocido se traduce con el mismo.
     """
-    traducir = platt(score, np.asarray(es_baja2, dtype=float))
-    tasa_del_mes = float(np.mean(es_baja2))
-    return lambda nuevo: corregir_nivel(traducir(nuevo), tasa_del_mes, tasa_larga)
+    traducir = platt(score_de_calibracion, np.asarray(es_baja2, dtype=float))
+    corrimiento = corrimiento_para_media(traducir(score_del_mes), tasa_larga)
+    return lambda nuevo: sigmoide(log_odds(traducir(nuevo)) + corrimiento)
