@@ -166,6 +166,9 @@ def entrenar(mes, nombre, config=None, sin_features=()):
 
     inicio = time.time()
     todos = armar_datos(meses, ajustes["clase"])
+    # Clases que no entran al entrenamiento: ni como bajas ni como clientes que se quedan
+    if ajustes.get("sacar_clases"):
+        todos = todos[~todos["clase"].isin(ajustes["sacar_clases"])]
     columnas = columnas_del_modelo(todos.columns, ajustes, sin_features)
 
     carpeta = CARPETA_MODELOS / nombre / str(mes)

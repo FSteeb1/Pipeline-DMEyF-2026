@@ -156,17 +156,17 @@ modelos:
       - ctrx_quarter_razon_maximo4
 
 
-  # Candidato a competidor (4-dic): solo BAJA+2 con hiperparámetros de otra escala, de su propia búsqueda
-  # (experimentos/optimizar.py --modelo solo_baja2). Todavía no está en las estrategias: primero el backtest
-  solo_baja2:
-    nombre: Solo BAJA+2
+  # Prueba del 5-dic: solo BAJA+2 descartó por 28,6 M contra el competidor, aprendiendo con BAJA+1 y BAJA+3 como
+  # clientes que se quedan. Esta variante los saca del entrenamiento, con los mismos hiperparámetros, para ver si esa
+  # era la causa (experimentos/backtest.py). No está en las estrategias y se borra después
+  solo_baja2_sin_otras_bajas:
+    nombre: Solo BAJA+2 sin BAJA+1 ni BAJA+3
     hiperparametros: experimentos/resultados/optimizacion_solo_baja2.json
-    clase: clase_ternaria
+    clase: clase_extendida
+    sacar_clases: [BAJA+1, BAJA+3]
     meses_atras_desde: 4
     meses_atras_hasta: 2
-    # Con hojas de cientos o miles de clientes hace falta más negativos: la mitad de los CONTINUA
     muestra_continua: 0.5
-    # Más lento por semilla que los otros modelos; la cantidad se ajusta con el tiempo medido
     semillas: 3
     hilos: 8
     sacar_features_vacias: true
