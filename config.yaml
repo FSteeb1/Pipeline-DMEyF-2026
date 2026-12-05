@@ -198,6 +198,24 @@ modelos:
     excluir_meses_con_criticas_anuladas: true
     sacar_derivadas_de_fechas: true
 
+  # Prueba del 5-dic: el mismo modelo con 10 semillas, y cada árbol con el 15% de los CONTINUA de su muestra
+  # (antes, el 59% de bagging_fraction): el 3,75% de todos los CONTINUA, como el grupo sampling_2. Entra si en
+  # 201909 + 201910 da 544,9 M o más y tarda por mes lo mismo que el competidor o menos (hasta 151 s en 2020)
+  solo_baja2_sin_otras_bajas_rapido:
+    nombre: Solo BAJA+2 sin BAJA+1 ni BAJA+3, 10 semillas
+    clase: clase_extendida
+    sacar_clases: [BAJA+1, BAJA+3]
+    meses_atras_desde: 5
+    meses_atras_hasta: 3
+    hiperparametros: experimentos/resultados/optimizacion_solo_baja2_sin_otras_bajas.json
+    muestra_continua: 0.25
+    continua_por_arbol: 0.15
+    semillas: 10
+    hilos: 8
+    sacar_features_vacias: true
+    excluir_meses_con_criticas_anuladas: true
+    sacar_derivadas_de_fechas: true
+
 # Historia curada (pipeline/features.py): razones contra el promedio de 3 meses, el máximo de 4 y toda la historia, y
 # máximo y rango de 6 meses. Son las variables de mayor importancia del ponderado de 201910, sin las fechas, las
 # banderas y la edad y la antigüedad, que crecen solas. Las usa el campeón (historia_curada: true); se calculan para

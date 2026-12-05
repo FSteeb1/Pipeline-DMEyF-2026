@@ -163,6 +163,11 @@ def entrenar(mes, nombre, config=None, sin_features=()):
     params, pesos, arboles, prueba = leer_hiperparametros(ajustes["hiperparametros"])
     if ajustes.get("hilos"):
         params["num_threads"] = ajustes["hilos"]
+    # Cada árbol usa una fracción chica de los CONTINUA (los negativos) y las bajas como en la búsqueda. Ahorra
+    # tiempo: el grupo sampling_2 usó el 2,5% de los CONTINUA por árbol sin perder ganancia ni AUC
+    if ajustes.get("continua_por_arbol"):
+        params["pos_bagging_fraction"] = params.get("bagging_fraction", 1.0)
+        params["neg_bagging_fraction"] = ajustes["continua_por_arbol"]
 
     inicio = time.time()
     todos = armar_datos(meses, ajustes["clase"])
