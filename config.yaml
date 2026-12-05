@@ -156,16 +156,31 @@ modelos:
       - ctrx_quarter_razon_maximo4
 
 
-  # Prueba del 5-dic: solo BAJA+2 descartó por 28,6 M contra el competidor, aprendiendo con BAJA+1 y BAJA+3 como
-  # clientes que se quedan. Esta variante los saca del entrenamiento, con los mismos hiperparámetros, para ver si esa
-  # era la causa (experimentos/backtest.py). No está en las estrategias y se borra después
-  solo_baja2_sin_otras_bajas:
-    nombre: Solo BAJA+2 sin BAJA+1 ni BAJA+3
-    hiperparametros: experimentos/resultados/optimizacion_solo_baja2.json
-    clase: clase_extendida
-    sacar_clases: [BAJA+1, BAJA+3]
+  # Pruebas del 5-dic: solo BAJA+2 sin las otras bajas en el entrenamiento (experimentos/backtest.py).
+  # La primera prueba sacaba las BAJA+3 de m-2, que al llegar m todavía no se conocen. Estas dos no miran el futuro.
+  # No están en las estrategias
+  # A: saca BAJA+1; BAJA+3 cuenta como CONTINUA, porque en m-2 todavía no se sabe quién lo es
+  solo_baja2_sin_baja1:
+    nombre: Solo BAJA+2 sin BAJA+1
+    clase: clase_ternaria
+    sacar_clases: [BAJA+1]
     meses_atras_desde: 4
     meses_atras_hasta: 2
+    hiperparametros: experimentos/resultados/optimizacion_solo_baja2.json
+    muestra_continua: 0.5
+    semillas: 3
+    hilos: 8
+    sacar_features_vacias: true
+    excluir_meses_con_criticas_anuladas: true
+    sacar_derivadas_de_fechas: true
+  # B: saca BAJA+1 y BAJA+3, con la ventana del campeón, donde todos los BAJA+3 ya se conocen
+  solo_baja2_sin_otras_bajas:
+    nombre: Solo BAJA+2 sin BAJA+1 ni BAJA+3
+    clase: clase_extendida
+    sacar_clases: [BAJA+1, BAJA+3]
+    meses_atras_desde: 5
+    meses_atras_hasta: 3
+    hiperparametros: experimentos/resultados/optimizacion_solo_baja2.json
     muestra_continua: 0.5
     semillas: 3
     hilos: 8
