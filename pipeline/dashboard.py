@@ -4,7 +4,8 @@ Se arma de cero en cada corrida con todo lo que se guardó de los meses procesad
 - reportes/metricas.csv: envíos, ganancia, AUC, calibración, tiempos, PSI del score, permanencia;
 - reportes/curvas_ganancia.csv: la curva de ganancia de cada modelo en cada mes medido;
 - datos/calidad/<mes>.csv: qué variables se anularon y cuánto cambió cada una (PSI);
-- modelos/<modelo>/<mes>/: la importancia de variables del modelo de la campeona.
+- modelos/<modelo>/<mes>/: la importancia de variables del modelo de la campeona;
+- datos/historia/<mes>.parquet: la distribución de las variables del mapa de drift, mes por mes.
 Este módulo junta esos datos en un único bloque, calcula el diagnóstico de cada mes y los inserta en la
 plantilla pipeline/plantilla_dashboard.html, junto con plotly.js y las fuentes de pipeline/fuentes/, para que el
 archivo abra sin conexión. Los gráficos y los textos de cada vista los arma la plantilla.
@@ -15,6 +16,7 @@ import json
 import re
 from pathlib import Path
 
+import duckdb
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
@@ -22,9 +24,11 @@ from plotly.offline import get_plotlyjs
 
 from pipeline.desempeno import corrida_que_lo_mide
 from pipeline.entrenamiento import CARPETA_MODELOS, leer_config
-from pipeline.ganancia import COSTO_ESTIMULO
+from pipeline.features import SUFIJOS_HISTORIA_CURADA
+from pipeline.ganancia import COSTO_ESTIMULO, GANANCIA_ACIERTO
+from pipeline.ingesta import mes_anterior
 from pipeline.reporte import CURVAS, METRICAS
-from pipeline.validacion_datos import CARPETA_CALIDAD, guardar
+from pipeline.validacion_datos import CARPETA_CALIDAD, CARPETA_HISTORIA, guardar
 
 DASHBOARD = Path("reportes/dashboard.html")
 PLANTILLA = Path("pipeline/plantilla_dashboard.html")
@@ -38,9 +42,13 @@ RUIDO_MENSUAL = 6_000_000
 # Por debajo de esta proporción de clientes que siguen, el mes se revisa (umbral de aviso de la validación)
 PERMANENCIA_QUE_AVISA = 0.99
 PSI_SCORE_QUE_AVISA = 0.25
-# Cuántas variables muestran el mapa de drift (además de las críticas) y el ranking de importancia
-VARIABLES_DE_DRIFT, VARIABLES_IMPORTANTES = 8, 10
-SUFIJOS = re.compile(r"_(lag1|lag2|delta1|delta2|relativo1|relativo2|tendencia4)$")
+# Cuántas variables muestra el mapa de drift, además de las críticas
+VARIABLES_DE_DRIFT = 8
+# Sufijos de las features derivadas de una variable: la importancia se suma sobre la variable original
+SUFIJOS = re.compile("(" + "|".join(["_lag1", "_lag2", "_delta1", "_delta2", "_relativo1", "_relativo2", "_tendencia4",
+                                     *SUFIJOS_HISTORIA_CURADA]) + ")$")
+# Percentiles de la distribución que muestra la vista Avisos: los bigotes, la caja y la mediana
+PERCENTILES = [0.05, 0.25, 0.5, 0.75, 0.95]
 
 
 # ---------- Lectura ----------
@@ -96,8 +104,9 @@ def diagnostico(segundos, criticas_anuladas, permanencia, psi_score):
 
 
 def importancia(modelo, mes):
-    """Variables más importantes del modelo de `mes` (ganancia en los cortes, en % del total, sumando cada
-    variable con sus lags, deltas, relativos y tendencia). Lista vacía si el modelo no tiene archivos guardados."""
+    """Todas las variables del modelo de `mes`, de la más importante a la menos (ganancia en los cortes, en % del
+    total, sumando cada variable con sus lags, deltas, relativos, tendencia e historia curada). Lista vacía si el
+    modelo no tiene archivos guardados. La plantilla muestra de a 10 y permite buscar y filtrar."""
     archivos = sorted((CARPETA_MODELOS / modelo / str(mes)).glob("semilla_*.txt"))
     if not archivos:
         return []
@@ -108,7 +117,7 @@ def importancia(modelo, mes):
         totales = serie if totales is None else totales.add(serie, fill_value=0)
     por_variable = totales.groupby(totales.index.str.replace(SUFIJOS, "", regex=True)).sum()
     por_variable = 100 * por_variable / por_variable.sum()
-    return [[v, round(float(p), 1)] for v, p in por_variable.sort_values(ascending=False).head(VARIABLES_IMPORTANTES).items()]
+    return [[v, round(float(p), 2)] for v, p in por_variable.sort_values(ascending=False).items()]
 
 
 def matriz_de_drift(procesados, criticas):
@@ -129,23 +138,74 @@ def matriz_de_drift(procesados, criticas):
             "valores": [[None if pd.isna(x) else round(float(x), 2) for x in fila] for fila in valores.to_numpy()]}
 
 
+def distribucion_del_mes(con, mes, variables):
+    """{variable: (percentiles de los valores distintos de cero, % en cero, % sin dato)} de `mes`, leído de
+    datos/historia (donde las variables anuladas ya están en NULL). None si el mes no está guardado."""
+    ruta = CARPETA_HISTORIA / f"{mes}.parquet"
+    if not ruta.exists():
+        return None
+    columnas = set(con.execute(f"SELECT * FROM read_parquet('{ruta.as_posix()}') LIMIT 0").df().columns)
+    presentes = [v for v in variables if v in columnas]
+    resultado = {v: (None, 0.0, 1.0) for v in variables if v not in columnas}
+    if not presentes:
+        return resultado
+    lista = ", ".join(str(p) for p in PERCENTILES)
+    calculos = []
+    for v in presentes:
+        calculos += [f'quantile_cont("{v}", [{lista}]) FILTER (WHERE "{v}" <> 0)',
+                     f'avg(CASE WHEN "{v}" = 0 THEN 1.0 ELSE 0.0 END)',
+                     f'avg(CASE WHEN "{v}" IS NULL THEN 1.0 ELSE 0.0 END)']
+    fila = con.execute(f"SELECT {', '.join(calculos)} FROM read_parquet('{ruta.as_posix()}')").fetchone()
+    for k, v in enumerate(presentes):
+        percentiles, ceros, nulos = fila[3 * k: 3 * k + 3]
+        resultado[v] = (None if percentiles is None else [round(float(x), 2) for x in percentiles],
+                        round(float(ceros), 4), round(float(nulos), 4))
+    return resultado
+
+
+def distribuciones(procesados, variables):
+    """Distribución de las variables del mapa de drift en los meses procesados y en el anterior al primero, para
+    que el primer mes también tenga con qué compararse. Los meses sin datos guardados quedan afuera."""
+    meses, por_variable = [], {v: {"percentiles": [], "ceros": [], "nulos": []} for v in variables}
+    with duckdb.connect() as con:
+        for mes in [mes_anterior(procesados[0])] + list(procesados) if procesados else []:
+            del_mes = distribucion_del_mes(con, mes, variables)
+            if del_mes is None:
+                continue
+            meses.append(mes)
+            for v in variables:
+                percentiles, ceros, nulos = del_mes[v]
+                por_variable[v]["percentiles"].append(percentiles)
+                por_variable[v]["ceros"].append(ceros)
+                por_variable[v]["nulos"].append(nulos)
+    return {"meses": meses, "variables": por_variable}
+
+
 # ---------- Armado ----------
 
 def lift(aciertos, envios, bajas, clientes):
     """Precisión de los envíos sobre la tasa de bajas del mes: cuántas veces más BAJA+2 hay entre los contactados
-    que en toda la cartera. 1 es contactar al azar. None si falta algún dato."""
+    que en el total de clientes. 1 es contactar al azar. None si falta algún dato."""
     if not envios or aciertos is None or not bajas or not clientes:
         return None
     return (aciertos / envios) / (bajas / clientes)
 
 
 def describir_estrategias(config):
-    """Clave, nombre del modelo, modelo y rol de cada estrategia; la campeona primero."""
+    """Clave, nombres, descripción, modelo y rol de cada estrategia; la campeona primero. `nombre` es el técnico
+    (vista Modelo); `nombre_negocio` y `descripcion`, los de la vista Negocio. Si faltan, se usa el técnico."""
     campeona = config["campeona"]
     orden = [campeona] + [e for e in config["estrategias"] if e != campeona]
-    return [{"clave": e, "modelo": config["estrategias"][e]["modelo"],
-             "nombre": config["modelos"][config["estrategias"][e]["modelo"]].get("nombre", config["estrategias"][e]["modelo"]),
-             "rol": "actual" if e == campeona else "alternativo"} for e in orden]
+    estrategias = []
+    for e in orden:
+        modelo = config["estrategias"][e]["modelo"]
+        ajustes = config["modelos"][modelo]
+        nombre = ajustes.get("nombre", modelo)
+        estrategias.append({"clave": e, "modelo": modelo, "nombre": nombre,
+                            "nombre_negocio": ajustes.get("nombre_negocio", nombre),
+                            "descripcion": ajustes.get("descripcion", ""),
+                            "rol": "actual" if e == campeona else "alternativo"})
+    return estrategias
 
 
 def datos_del_mes(tabla, mes, estrategias, criticas, curvas):
@@ -193,10 +253,13 @@ def armar_datos():
     criticas = config.get("variables_criticas", [])
     procesados = sorted(int(m) for m in tabla.loc[tabla["metrica"] == "segundos_total", "mes"].unique())
     curvas = leer_curvas()
+    drift = matriz_de_drift(procesados, criticas)
     return {
         "estrategias": estrategias, "criticas": criticas, "ruido": RUIDO_MENSUAL, "limite_segundos": LIMITE_SEGUNDOS,
+        "ganancia_acierto": GANANCIA_ACIERTO, "costo_estimulo": COSTO_ESTIMULO,
         "regla": config["cambio_de_campeona"], "meses": [datos_del_mes(tabla, m, estrategias, set(criticas), curvas) for m in procesados],
-        "drift": {"meses": procesados, **matriz_de_drift(procesados, criticas)},
+        "drift": {"meses": procesados, **drift},
+        "distribuciones": distribuciones(procesados, drift["variables"]),
     }
 
 

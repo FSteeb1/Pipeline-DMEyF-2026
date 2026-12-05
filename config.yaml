@@ -23,8 +23,10 @@ variables_criticas:
 
 modelos:
   ponderado:
-    # Nombre que muestra el dashboard
+    # Nombre que muestra el dashboard en la vista Modelo; en la vista Negocio, nombre_negocio y descripcion
     nombre: Ponderado
+    nombre_negocio: Modelo actual
+    descripcion: Aprende de los clientes que se fueron en los últimos meses conocidos.
     # Mejor prueba de la búsqueda (experimentos/optimizar.py): hiperparámetros, pesos de
     # BAJA+1 y BAJA+3, cantidad de árboles y fijos (max_bin, bagging_freq)
     hiperparametros: experimentos/resultados/optimizacion_ponderado.json
@@ -69,6 +71,8 @@ modelos:
   # Su probabilidad se calibra con el score que guardó el pipeline para m-2, de un modelo que no vio ese mes
   sin_baja3_reciente:
     nombre: Sin BAJA+3 reciente
+    nombre_negocio: Con datos más recientes
+    descripcion: Aprende de un mes más cercano al que se predice, a cambio de no esperar a ver quién se fue más tarde.
     hiperparametros: experimentos/resultados/optimizacion_sin_baja3_reciente.json
     clase: clase_ternaria
     meses_atras_desde: 4
@@ -86,6 +90,8 @@ modelos:
   # -3,3 M contra el ponderado; queda como estrategia para seguir en 2020, sin reemplazar al campeón
   ponderado_reordenado:
     nombre: Ponderado reordenado
+    nombre_negocio: Actual con revisión del corte
+    descripcion: El modelo actual, y un segundo modelo que vuelve a ordenar a los clientes que quedaron cerca del límite de contacto.
     segunda_etapa_de: ponderado
     # Del 1,5% al 5% de la cartera: donde la tasa de BAJA+2 anda cerca del 2,5% (diagnóstico de 201906 a 201910)
     franja: [0.015, 0.05]
@@ -123,6 +129,8 @@ modelos:
   # curada: mientras esta estrategia exista, historia_curada tiene que seguir en este archivo
   sin_baja3_reciente_reordenado:
     nombre: Sin BAJA+3 reciente reordenado
+    nombre_negocio: Datos más recientes con revisión del corte
+    descripcion: El de datos más recientes, y un segundo modelo que vuelve a ordenar a los clientes que quedaron cerca del límite de contacto.
     segunda_etapa_de: sin_baja3_reciente
     # La misma franja que el campeón: el diagnóstico del retador (201906 a 201912) da cruces parecidos
     franja: [0.015, 0.05]
