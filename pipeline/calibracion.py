@@ -6,6 +6,7 @@ Tres métodos, para comparar cuál funciona mejor:
 - isotonica: regresión isotónica (a mayor score, mayor o igual probabilidad).
 - platt: regresión logística sobre el log-odds del score.
 En producción solo se usa platt_nivel_largo, pero los tres métodos quedan para el backtest (experimentos/backtest.py).
+igualar_media todavía no se usa en producción: experimentos/calibracion_2019.py la compara con corregir_nivel.
 """
 import numpy as np
 from sklearn.isotonic import IsotonicRegression
@@ -51,6 +52,30 @@ def corregir_nivel(probabilidad, tasa_de_calibracion, tasa_objetivo):
     """Corre la probabilidad en escala log-odds para que su tasa base pase de una a otra."""
     corrida = log_odds(probabilidad) + log_odds(tasa_objetivo) - log_odds(tasa_de_calibracion)
     return 1 / (1 + np.exp(-corrida))
+
+
+def sigmoide(x):
+    """Inversa de log_odds: pasa de log-odds a probabilidad."""
+    return 1 / (1 + np.exp(-x))
+
+
+def igualar_media(probabilidad, tasa_objetivo):
+    """Corre todas las probabilidades la misma cantidad en log-odds hasta que su promedio sea `tasa_objetivo`.
+
+    El corrimiento se busca por bisección entre -30 y 30: si el promedio queda alto, se baja, y si queda bajo,
+    se sube. log_odds acota los valores entre -13,8 y 13,8, así que en ese intervalo el promedio va de casi 0
+    a casi 1 y cualquier tasa razonable queda adentro.
+    """
+    base = log_odds(probabilidad)
+    abajo, arriba = -30.0, 30.0
+    # Cada vuelta parte el intervalo a la mitad: después de 60 queda en 60 / 2**60
+    for _ in range(60):
+        medio = (abajo + arriba) / 2
+        if sigmoide(base + medio).mean() > tasa_objetivo:
+            arriba = medio
+        else:
+            abajo = medio
+    return sigmoide(base + (abajo + arriba) / 2)
 
 
 def platt_nivel_largo(score, es_baja2, tasa_larga):
