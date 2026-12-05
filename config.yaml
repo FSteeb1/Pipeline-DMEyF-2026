@@ -173,15 +173,17 @@ modelos:
     sacar_features_vacias: true
     excluir_meses_con_criticas_anuladas: true
     sacar_derivadas_de_fechas: true
-  # B: saca BAJA+1 y BAJA+3, con la ventana del campeón, donde todos los BAJA+3 ya se conocen
+  # B: saca BAJA+1 y BAJA+3, con la ventana del campeón, donde todos los BAJA+3 ya se conocen. Con los
+  # hiperparámetros de solo_baja2 y la mitad de los CONTINUA dio 541,0 M (5-dic); ahora con su propia búsqueda
+  # y la cuarta parte de los CONTINUA, para que entre en el tiempo del mes
   solo_baja2_sin_otras_bajas:
     nombre: Solo BAJA+2 sin BAJA+1 ni BAJA+3
     clase: clase_extendida
     sacar_clases: [BAJA+1, BAJA+3]
     meses_atras_desde: 5
     meses_atras_hasta: 3
-    hiperparametros: experimentos/resultados/optimizacion_solo_baja2.json
-    muestra_continua: 0.5
+    hiperparametros: experimentos/resultados/optimizacion_solo_baja2_sin_otras_bajas.json
+    muestra_continua: 0.25
     semillas: 3
     hilos: 8
     sacar_features_vacias: true

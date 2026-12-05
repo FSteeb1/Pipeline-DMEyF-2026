@@ -54,7 +54,12 @@ MODELOS = {
                                "min_data_in_leaf": (200, 3000, True), "feature_fraction": (0.1, 0.5, False),
                                "bagging_fraction": (0.5, 0.95, False), "lambda_l1": (0.1, 10.0, True),
                                "lambda_l2": (0.1, 20.0, True), "min_gain_to_split": (0.0, 1.0, False)}},
+    # solo_baja2 sin BAJA+1 ni BAJA+3 en el entrenamiento, con la ventana del campeón (los BAJA+3 de 201905 se conocen
+    # en 201908). Mismo espacio que solo_baja2; la cuarta parte de los CONTINUA, para que entre en el tiempo del mes
+    "solo_baja2_sin_otras_bajas": {"clase": "clase_extendida", "con_peso": [], "sacar": ["BAJA+1", "BAJA+3"],
+                                   "meses_entrena": MESES_ENTRENA, "muestra": 0.25},
 }
+MODELOS["solo_baja2_sin_otras_bajas"]["espacio"] = MODELOS["solo_baja2"]["espacio"]
 # Espacio de búsqueda por defecto: (mínimo, máximo, escala logarítmica)
 ESPACIO = {"num_leaves": (8, 1024, True), "learning_rate": (0.005, 0.3, True), "min_data_in_leaf": (10, 3000, True),
            "feature_fraction": (0.1, 1.0, False), "bagging_fraction": (0.2, 1.0, False)}
@@ -66,15 +71,15 @@ def nombre_del_peso(clase):
     return "peso_" + clase.lower().replace("+", "")
 
 
-def armar_datos(columna_clase, meses_entrena, muestra, ajustes):
-    """Features y clase de los meses de entrenamiento y validación."""
+def armar_datos(columna_clase, meses_entrena, muestra, ajustes, sacar=()):
+    """Features y clase de los meses de entrenamiento y validación. Las clases de `sacar` no entran al entrenamiento."""
     features = calcular_features(meses_entrena + [MES_VALIDA])
     clases = duckdb.sql(f"SELECT * FROM read_parquet('{CLASES.as_posix()}')").df()
     datos = features.merge(clases, on=["numero_de_cliente", "foto_mes"], how="left")
     columnas = columnas_del_modelo([c for c in features.columns if c not in ("numero_de_cliente", "foto_mes")],
                                    ajustes)
 
-    entrena = datos[datos["foto_mes"].isin(meses_entrena)]
+    entrena = datos[datos["foto_mes"].isin(meses_entrena) & ~datos[columna_clase].isin(sacar)]
     sorteo = np.random.default_rng(SEMILLAS[0]).random(len(entrena))
     entrena = entrena[(entrena[columna_clase] != "CONTINUA") | (sorteo < muestra)]
     valida = datos[datos["foto_mes"] == MES_VALIDA]
@@ -98,7 +103,8 @@ def main():
     pruebas = CARPETA_RESULTADOS / f"optimizacion_{nombre}_pruebas.csv"     # todas las pruebas
 
     inicio = time.time()
-    entrena, valida, columnas = armar_datos(columna_clase, meses_entrena, muestra, ajustes)
+    entrena, valida, columnas = armar_datos(columna_clase, meses_entrena, muestra, ajustes,
+                                            MODELOS[nombre].get("sacar", ()))
     print(f"Modelo {nombre}. Datos en {time.time() - inicio:.0f} s: {len(entrena)} filas para entrenar, "
           f"{len(valida)} para validar, {len(columnas)} features. Entrena con {meses_entrena}, "
           f"max_bin {fijos['max_bin']}", flush=True)
