@@ -51,6 +51,24 @@ modelos:
     historia_curada: true
     # Sin los deltas, cambios relativos y tendencias de las fechas que dependen del calendario (pipeline/features.py)
     sacar_derivadas_de_fechas: true
+
+  # Prueba del 5-dic: el campeón con ventana de 5 meses (m-7 a m-3) en lugar de 3, con los mismos hiperparámetros.
+  # Features Históricos ganó con una ventana que crece, pero contra una ventana fija vieja; sacar meses viejos casi
+  # no cambió en la Primera. Entra si en 201909 + 201910 le gana al campeón por más de 6 M (experimentos/backtest.py).
+  # No está en las estrategias
+  ponderado_5_meses:
+    nombre: Ponderado con 5 meses
+    hiperparametros: experimentos/resultados/optimizacion_ponderado.json
+    clase: clase_extendida
+    meses_atras_desde: 7
+    meses_atras_hasta: 3
+    muestra_continua: 0.10
+    semillas: 10
+    hilos: 8
+    sacar_features_vacias: true
+    excluir_meses_con_criticas_anuladas: true
+    historia_curada: true
+    sacar_derivadas_de_fechas: true
   # Retador hasta el 4-dic; queda definido para poder repetir sus backtests
   sin_baja3:
     nombre: Sin BAJA+3
