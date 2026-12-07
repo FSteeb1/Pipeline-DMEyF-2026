@@ -5,13 +5,17 @@ Se arma de cero en cada corrida con todo lo que se guardó de los meses procesad
 - reportes/curvas_ganancia.csv: la curva de ganancia de cada modelo en cada mes medido;
 - datos/calidad/<mes>.csv: qué variables se anularon y cuánto cambió cada una (PSI);
 - modelos/<modelo>/<mes>/: la importancia de variables del modelo de la campeona;
-- datos/historia/<mes>.parquet: la distribución de las variables del mapa de drift, mes por mes.
+- datos/historia/<mes>.parquet: la distribución de las variables del mapa de drift, mes por mes, y las variables de
+  los perfiles y la rentabilidad anual de los contactados;
+- datos/decisiones/<mes>.parquet: a quiénes contacta la estrategia campeona.
+Además escribe reportes/resumen_<mes>.txt con el resumen de 3 frases del último mes, para pegar en un mail.
 Este módulo junta esos datos en un único bloque, calcula el diagnóstico de cada mes y los inserta en la
 plantilla pipeline/plantilla_dashboard.html, junto con plotly.js y las fuentes de pipeline/fuentes/, para que el
 archivo abra sin conexión. Los gráficos y los textos de cada vista los arma la plantilla.
 Uso suelto: python -m pipeline.dashboard
 """
 import base64
+import csv
 import json
 import re
 from pathlib import Path
@@ -22,15 +26,25 @@ import numpy as np
 import pandas as pd
 from plotly.offline import get_plotlyjs
 
+from pipeline.decision import CARPETA_DECISIONES
 from pipeline.desempeno import corrida_que_lo_mide
 from pipeline.entrenamiento import CARPETA_MODELOS, leer_config
 from pipeline.features import SUFIJOS_HISTORIA_CURADA
 from pipeline.ganancia import COSTO_ESTIMULO, GANANCIA_ACIERTO
 from pipeline.ingesta import mes_anterior
 from pipeline.reporte import CURVAS, METRICAS
+from pipeline.scoring import leer_clase
 from pipeline.validacion_datos import CARPETA_CALIDAD, CARPETA_HISTORIA, guardar
 
 DASHBOARD = Path("reportes/dashboard.html")
+CARPETA_REPORTES = Path("reportes")
+NOMBRES_VARIABLES = Path("pipeline/nombres_variables.csv")
+NOMBRES_DE_MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+                  "noviembre", "diciembre"]
+# Variables con que se asigna el perfil de cada cliente (config.yaml, perfiles)
+VARIABLES_DE_PERFIL = ["cpayroll_trx", "mcuentas_saldo", "ctrx_quarter", "mtarjeta_visa_consumo"]
+# Si el mes trae la rentabilidad anual anulada, se busca la del último mes que llegó bien, hasta esta cantidad de meses
+MESES_ATRAS_RENTABILIDAD = 12
 PLANTILLA = Path("pipeline/plantilla_dashboard.html")
 FUENTES = Path("pipeline/fuentes")
 # (familia, archivo, pesos) de cada fuente; las variables cubren un rango de pesos con un solo archivo
@@ -181,6 +195,128 @@ def distribuciones(procesados, variables):
     return {"meses": meses, "variables": por_variable}
 
 
+# ---------- Quiénes son los contactados ----------
+
+def leer_historia(mes, columnas):
+    """numero_de_cliente y las columnas pedidas de datos/historia/<mes>.parquet; las que faltan, en NULL.
+    None si el mes no está guardado."""
+    ruta = (CARPETA_HISTORIA / f"{mes}.parquet").as_posix()
+    if not (CARPETA_HISTORIA / f"{mes}.parquet").exists():
+        return None
+    with duckdb.connect() as con:
+        existentes = set(con.execute(f"SELECT * FROM read_parquet('{ruta}') LIMIT 0").df().columns)
+        lista = ", ".join(f'"{c}"' if c in existentes else f'NULL AS "{c}"' for c in columnas)
+        return con.execute(f"SELECT numero_de_cliente, {lista} FROM read_parquet('{ruta}')").df()
+
+
+def asignar_perfiles(datos, ajustes):
+    """Perfil de cada cliente según las reglas de config.yaml (perfiles), en orden."""
+    sueldo = datos["cpayroll_trx"].fillna(0) > 0
+    rojo = datos["mcuentas_saldo"] < 0
+    sin_visa = datos["mtarjeta_visa_consumo"].fillna(0) <= 0
+    movimientos = datos["ctrx_quarter"]
+    return pd.Series(np.select(
+        [sueldo, ~sueldo & rojo & (movimientos <= ajustes["movimientos_endeudados"]) & sin_visa,
+         ~sueldo & (movimientos >= ajustes["movimientos_activos"])],
+        ["sueldo", "endeudados", "activos"], "casi_no_usan"), index=datos.index)
+
+
+def con_variables_de_perfil(datos):
+    """Falso si el mes trae anulada alguna variable de las reglas: ese mes no se asignan perfiles."""
+    return datos is not None and not any(datos[v].isna().all() for v in VARIABLES_DE_PERFIL)
+
+
+def rentabilidad_disponible(mes):
+    """Rentabilidad anual de cada cliente y el mes de donde sale: la del mes o, si la validación la anuló, la del
+    último mes anterior que llegó bien. (None, None) si no hay ninguna."""
+    consultado = mes
+    for _ in range(MESES_ATRAS_RENTABILIDAD + 1):
+        datos = leer_historia(consultado, ["mrentabilidad_annual"])
+        if datos is None:
+            return None, None
+        if datos["mrentabilidad_annual"].notna().any():
+            return datos, consultado
+        consultado = mes_anterior(consultado)
+    return None, None
+
+
+def contactados(mes, estrategia, ajustes):
+    """Cuántos de los contactados por `estrategia` en `mes` caen en cada perfil y cuánto le dejaron al banco en el
+    último año. None si faltan las decisiones o los datos del mes."""
+    ruta = CARPETA_DECISIONES / f"{mes}.parquet"
+    datos = leer_historia(mes, VARIABLES_DE_PERFIL)
+    if not ruta.exists() or datos is None:
+        return None
+    if not con_variables_de_perfil(datos):
+        return {"sin_perfiles": True}
+    decisiones = pd.read_parquet(ruta)
+    elegidos = decisiones.loc[(decisiones["estrategia"] == estrategia) & (decisiones["enviar"] == 1), ["numero_de_cliente"]]
+    tabla = elegidos.merge(datos, on="numero_de_cliente", how="left")
+    tabla["perfil"] = asignar_perfiles(tabla, ajustes)
+    rentabilidad, mes_rentabilidad = rentabilidad_disponible(mes)
+    resultado = {"clientes": tabla.groupby("perfil").size().to_dict(), "mes_rentabilidad": mes_rentabilidad}
+    if rentabilidad is not None:
+        tabla = tabla.merge(rentabilidad, on="numero_de_cliente", how="left")
+        resultado["rentabilidad"] = tabla.groupby("perfil")["mrentabilidad_annual"].sum().round(0).to_dict()
+    return resultado
+
+
+def perfiles_de_las_bajas(mes, ajustes):
+    """Cuántos BAJA+2 reales de un mes medido cayeron en cada perfil. None si el mes no tiene los datos."""
+    datos = leer_historia(mes, VARIABLES_DE_PERFIL)
+    if not con_variables_de_perfil(datos):
+        return None
+    clases = leer_clase(mes)
+    bajas = datos.merge(clases.loc[clases["clase_ternaria"] == "BAJA+2", ["numero_de_cliente"]], on="numero_de_cliente")
+    return asignar_perfiles(bajas, ajustes).value_counts().to_dict()
+
+
+def leer_nombres_de_variables():
+    """{variable: nombre legible} de pipeline/nombres_variables.csv; vacío si no está."""
+    if not NOMBRES_VARIABLES.exists():
+        return {}
+    with open(NOMBRES_VARIABLES, encoding="utf-8") as archivo:
+        return {fila["variable"]: fila["nombre"] for fila in csv.DictReader(archivo)}
+
+
+# ---------- Resumen de 3 frases ----------
+
+def en_millones(valor):
+    return "$ " + f"{valor / 1e6:,.1f}".replace(",", " ").replace(".", ",").replace(" ", ".") + " M"
+
+
+def en_miles(valor):
+    return f"{valor:,.0f}".replace(",", ".")
+
+
+def resumen(meses, i, campeona):
+    """Tres frases del mes i: la campaña, el último mes medido hasta ese momento y el diagnóstico de los datos."""
+    m = meses[i]
+    nombre_mes = NOMBRES_DE_MES[m["mes"] % 100 - 1]
+    frases = []
+    if m["envios"] is not None and m["clientes"]:
+        porcentaje = f"{100 * m['envios'] / m['clientes']:.1f}".replace(".", ",")
+        frase = (f"En {nombre_mes} se contacta a {en_miles(m['envios'])} clientes ({porcentaje}% del total), "
+                 f"con un costo de {en_millones(m['costo'])}")
+        rentabilidad = (m.get("contactados") or {}).get("rentabilidad")
+        if rentabilidad:
+            frase += f"; en el último año le dejaron al banco {en_millones(sum(rentabilidad.values()))}"
+            if m["contactados"]["mes_rentabilidad"] != m["mes"]:
+                frase += f" (dato de {NOMBRES_DE_MES[m['contactados']['mes_rentabilidad'] % 100 - 1]}: ver Avisos)"
+        frases.append(frase + ".")
+    medidos = [x for x in meses[: i + 1] if x.get("medido") and x["medido"]["medido_en"] <= m["mes"]]
+    if medidos:
+        u, r = medidos[-1], medidos[-1]["medido"]
+        posibles = "" if r["alcanzable"] is None else f", de {en_millones(r['alcanzable'])} posibles con el mejor corte"
+        frases.append(f"{NOMBRES_DE_MES[u['mes'] % 100 - 1].capitalize()}, el último mes medido, dejó "
+                      f"{en_millones(r['ganancia'][campeona])} de ganancia{posibles}; se acertaron "
+                      f"{en_miles(r['aciertos'])} de sus {en_miles(r['bajas'])} bajas.")
+    else:
+        frases.append("Todavía no hay meses medidos.")
+    frases.append(m["diagnostico"]["texto"])
+    return frases
+
+
 # ---------- Armado ----------
 
 def lift(aciertos, envios, bajas, clientes):
@@ -208,7 +344,7 @@ def describir_estrategias(config):
     return estrategias
 
 
-def datos_del_mes(tabla, mes, estrategias, criticas, curvas):
+def datos_del_mes(tabla, mes, estrategias, criticas, curvas, perfiles=None):
     campeona = estrategias[0]
     segundos = valor(tabla, mes, "segundos_total")
     anuladas = anuladas_del_mes(leer_calidad(mes), criticas)
@@ -221,6 +357,7 @@ def datos_del_mes(tabla, mes, estrategias, criticas, curvas):
         "costo": None if envios is None else envios * COSTO_ESTIMULO, "segundos": segundos, "permanencia": permanencia,
         "psi_score": psi, "anuladas": anuladas, "diagnostico": {"clase": clase, "texto": texto},
         "importancia": importancia(campeona["modelo"], mes),
+        "contactados": contactados(mes, campeona["clave"], perfiles) if perfiles else None,
     }
     bajas = valor(tabla, mes, "bajas2")
     if bajas is not None and valor(tabla, mes, "ganancia", campeona["clave"]) is not None:
@@ -242,6 +379,7 @@ def datos_del_mes(tabla, mes, estrategias, criticas, curvas):
                 valor(tabla, mes, "bajas2_esperadas", e["modelo"])) for e in estrategias},
             "curvas": {modelo: grupo.sort_values("envios")[["envios", "ganancia"]].to_numpy().tolist()
                        for modelo, grupo in curvas[curvas["mes"] == mes].groupby("modelo")},
+            "perfiles_bajas": perfiles_de_las_bajas(mes, perfiles) if perfiles else None,
         }
     return datos
 
@@ -254,12 +392,17 @@ def armar_datos():
     procesados = sorted(int(m) for m in tabla.loc[tabla["metrica"] == "segundos_total", "mes"].unique())
     curvas = leer_curvas()
     drift = matriz_de_drift(procesados, criticas)
+    perfiles = config.get("perfiles")
+    meses = [datos_del_mes(tabla, m, estrategias, set(criticas), curvas, perfiles) for m in procesados]
+    for i, m in enumerate(meses):
+        m["resumen"] = resumen(meses, i, estrategias[0]["clave"])
     return {
         "estrategias": estrategias, "criticas": criticas, "ruido": RUIDO_MENSUAL, "limite_segundos": LIMITE_SEGUNDOS,
         "ganancia_acierto": GANANCIA_ACIERTO, "costo_estimulo": COSTO_ESTIMULO,
-        "regla": config["cambio_de_campeona"], "meses": [datos_del_mes(tabla, m, estrategias, set(criticas), curvas) for m in procesados],
+        "regla": config["cambio_de_campeona"], "meses": meses,
         "drift": {"meses": procesados, **drift},
         "distribuciones": distribuciones(procesados, drift["variables"]),
+        "perfiles": perfiles["textos"] if perfiles else {}, "nombres": leer_nombres_de_variables(),
     }
 
 
@@ -280,8 +423,13 @@ class SinNumpy(json.JSONEncoder):
 
 
 def armar_dashboard():
-    """Escribe reportes/dashboard.html con toda la historia de los meses procesados."""
-    datos = json.dumps(armar_datos(), cls=SinNumpy, ensure_ascii=False).replace("</", "<\\/")
+    """Escribe reportes/dashboard.html con toda la historia de los meses procesados, y el resumen del último mes."""
+    armados = armar_datos()
+    if armados["meses"]:
+        ultimo = armados["meses"][-1]
+        guardar(lambda ruta: ruta.write_text("\n".join(ultimo["resumen"]) + "\n", encoding="utf-8"),
+                CARPETA_REPORTES / f"resumen_{ultimo['mes']}.txt")
+    datos = json.dumps(armados, cls=SinNumpy, ensure_ascii=False).replace("</", "<\\/")
     pagina = (PLANTILLA.read_text(encoding="utf-8")
               .replace("/*FUENTES*/", fuentes_embebidas())
               .replace("<!--PLOTLY-->", f"<script>{get_plotlyjs()}</script>")

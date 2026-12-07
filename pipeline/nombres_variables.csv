@@ -1,0 +1,158 @@
+variable,nombre
+active_quarter,Movió la cuenta en el trimestre
+cliente_vip,Cliente VIP
+internet,Usa homebanking o la app
+cliente_edad,Edad
+cliente_antiguedad,Antigüedad en el banco (meses)
+mrentabilidad,Ganancia del banco en el mes
+mrentabilidad_annual,Ganancia del banco en el último año
+mcomisiones,Comisiones cobradas
+mactivos_margen,Ganancia por intereses cobrados
+mpasivos_margen,Ganancia por su dinero en el banco
+cproductos,Cantidad de productos
+tcuentas,Tipo de cuentas
+ccuenta_corriente,Cuentas corrientes
+mcuenta_corriente_adicional,Saldo de cuentas corrientes adicionales
+mcuenta_corriente,Saldo de la cuenta corriente
+ccaja_ahorro,Cajas de ahorro
+mcaja_ahorro,Saldo de la caja de ahorro
+mcaja_ahorro_adicional,Saldo de cajas de ahorro adicionales
+mcaja_ahorro_dolares,Saldo de la caja de ahorro en dólares
+cdescubierto_preacordado,Tiene descubierto acordado
+mcuentas_saldo,Saldo total de las cuentas
+ctarjeta_debito,Tarjetas de débito
+ctarjeta_debito_transacciones,Compras con débito (cantidad)
+mautoservicio,Compras con débito (monto)
+ctarjeta_visa,Cuentas Visa
+ctarjeta_visa_transacciones,Compras con Visa (cantidad)
+mtarjeta_visa_consumo,Consumo con Visa
+ctarjeta_master,Cuentas Mastercard
+ctarjeta_master_transacciones,Compras con Mastercard (cantidad)
+mtarjeta_master_consumo,Consumo con Mastercard
+cprestamos_personales,Préstamos personales
+mprestamos_personales,Deuda de préstamos personales
+cprestamos_prendarios,Préstamos prendarios
+mprestamos_prendarios,Deuda de préstamos prendarios
+cprestamos_hipotecarios,Préstamos hipotecarios
+mprestamos_hipotecarios,Deuda de préstamos hipotecarios
+cplazo_fijo,Plazos fijos
+mplazo_fijo_dolares,Plazo fijo en dólares
+mplazo_fijo_pesos,Plazo fijo en pesos
+cinversion1,Inversiones tipo 1
+minversion1_pesos,Inversiones tipo 1 en pesos
+minversion1_dolares,Inversiones tipo 1 en dólares
+cinversion2,Inversiones tipo 2
+minversion2,Inversiones tipo 2 (monto)
+cseguro_vida,Seguros de vida
+cseguro_auto,Seguros de auto
+cseguro_vivienda,Seguros de vivienda
+cseguro_accidentes_personales,Seguros de accidentes personales
+ccaja_seguridad,Caja de seguridad
+cpayroll_trx,Acreditaciones de sueldo
+mpayroll,Sueldo acreditado
+mpayroll2,Sueldo acreditado fuera de archivo
+cpayroll2_trx,Acreditaciones de sueldo fuera de archivo
+ccuenta_debitos_automaticos,Débitos automáticos en cuenta (cantidad)
+mcuenta_debitos_automaticos,Débitos automáticos en cuenta (monto)
+ctarjeta_visa_debitos_automaticos,Débitos automáticos en Visa (cantidad)
+mttarjeta_visa_debitos_automaticos,Débitos automáticos en Visa (monto)
+ctarjeta_master_debitos_automaticos,Débitos automáticos en Mastercard (cantidad)
+mttarjeta_master_debitos_automaticos,Débitos automáticos en Mastercard (monto)
+cpagodeservicios,Pagos de servicios (cantidad)
+mpagodeservicios,Pagos de servicios (monto)
+cpagomiscuentas,Pagos por PagoMisCuentas (cantidad)
+mpagomiscuentas,Pagos por PagoMisCuentas (monto)
+ccajeros_propios_descuentos,Descuentos con débito (cantidad)
+mcajeros_propios_descuentos,Descuentos con débito (monto)
+ctarjeta_visa_descuentos,Descuentos con Visa (cantidad)
+mtarjeta_visa_descuentos,Descuentos con Visa (monto)
+ctarjeta_master_descuentos,Descuentos con Mastercard (cantidad)
+mtarjeta_master_descuentos,Descuentos con Mastercard (monto)
+ccomisiones_mantenimiento,Comisiones de mantenimiento (cantidad)
+mcomisiones_mantenimiento,Comisiones de mantenimiento (monto)
+ccomisiones_otras,Otras comisiones (cantidad)
+mcomisiones_otras,Otras comisiones (monto)
+cforex,Operaciones de cambio
+cforex_buy,Compras de moneda extranjera (cantidad)
+mforex_buy,Compras de moneda extranjera (monto)
+cforex_sell,Ventas de moneda extranjera (cantidad)
+mforex_sell,Ventas de moneda extranjera (monto)
+ctransferencias_recibidas,Transferencias recibidas (cantidad)
+mtransferencias_recibidas,Transferencias recibidas (monto)
+ctransferencias_emitidas,Transferencias enviadas (cantidad)
+mtransferencias_emitidas,Transferencias enviadas (monto)
+cextraccion_autoservicio,Extracciones en cajeros (cantidad)
+mextraccion_autoservicio,Extracciones en cajeros (monto)
+ccheques_depositados,Cheques depositados (cantidad)
+mcheques_depositados,Cheques depositados (monto)
+ccheques_emitidos,Cheques emitidos (cantidad)
+mcheques_emitidos,Cheques emitidos (monto)
+ccheques_depositados_rechazados,Cheques depositados rechazados (cantidad)
+mcheques_depositados_rechazados,Cheques depositados rechazados (monto)
+ccheques_emitidos_rechazados,Cheques emitidos rechazados (cantidad)
+mcheques_emitidos_rechazados,Cheques emitidos rechazados (monto)
+tcallcenter,Adherido al call center
+ccallcenter_transacciones,Operaciones por call center
+thomebanking,Adherido al homebanking
+chomebanking_transacciones,Operaciones por homebanking
+ccajas_transacciones,Operaciones en caja de sucursal
+ccajas_consultas,Consultas en caja de sucursal
+ccajas_depositos,Depósitos en caja de sucursal
+ccajas_extracciones,Extracciones en caja de sucursal
+ccajas_otras,Otras operaciones en caja de sucursal
+catm_trx,Operaciones en cajeros del banco (cantidad)
+matm,Operaciones en cajeros del banco (monto)
+catm_trx_other,Operaciones en otros cajeros (cantidad)
+matm_other,Operaciones en otros cajeros (monto)
+ctrx_quarter,Movimientos en cuentas en 3 meses
+tmobile_app,Instaló la app
+cmobile_app_trx,Operaciones por la app
+Master_delinquency,Mastercard: en mora
+Master_status,Mastercard: estado de la cuenta
+Master_mfinanciacion_limite,Mastercard: límite de financiación
+Master_Fvencimiento,Mastercard: días al vencimiento del plástico
+Master_Finiciomora,Mastercard: días en mora
+Master_msaldototal,Mastercard: saldo total
+Master_msaldopesos,Mastercard: saldo en pesos
+Master_msaldodolares,Mastercard: saldo en dólares
+Master_mconsumospesos,Mastercard: consumos en pesos
+Master_mconsumosdolares,Mastercard: consumos en dólares
+Master_mlimitecompra,Mastercard: límite de compra
+Master_madelantopesos,Mastercard: adelantos en pesos
+Master_madelantodolares,Mastercard: adelantos en dólares
+Master_fultimo_cierre,Mastercard: días desde el último cierre
+Master_mpagado,Mastercard: pagos del mes
+Master_mpagospesos,Mastercard: pagos en pesos
+Master_mpagosdolares,Mastercard: pagos en dólares
+Master_fechaalta,Mastercard: días desde el alta
+Master_mconsumototal,Mastercard: consumo total
+Master_cconsumos,Mastercard: cantidad de consumos
+Master_cadelantosefectivo,Mastercard: adelantos en efectivo (cantidad)
+Master_mpagominimo,Mastercard: pago mínimo
+Visa_delinquency,Visa: en mora
+Visa_status,Visa: estado de la cuenta
+Visa_mfinanciacion_limite,Visa: límite de financiación
+Visa_Fvencimiento,Visa: días al vencimiento del plástico
+Visa_Finiciomora,Visa: días en mora
+Visa_msaldototal,Visa: saldo total
+Visa_msaldopesos,Visa: saldo en pesos
+Visa_msaldodolares,Visa: saldo en dólares
+Visa_mconsumospesos,Visa: consumos en pesos
+Visa_mconsumosdolares,Visa: consumos en dólares
+Visa_mlimitecompra,Visa: límite de compra
+Visa_madelantopesos,Visa: adelantos en pesos
+Visa_madelantodolares,Visa: adelantos en dólares
+Visa_fultimo_cierre,Visa: días desde el último cierre
+Visa_mpagado,Visa: pagos del mes
+Visa_mpagospesos,Visa: pagos en pesos
+Visa_mpagosdolares,Visa: pagos en dólares
+Visa_fechaalta,Visa: días desde el alta
+Visa_mconsumototal,Visa: consumo total
+Visa_cconsumos,Visa: cantidad de consumos
+Visa_cadelantosefectivo,Visa: adelantos en efectivo (cantidad)
+Visa_mpagominimo,Visa: pago mínimo
+tarjetas_msaldototal,Tarjetas: saldo total
+tarjetas_mconsumototal,Tarjetas: consumo total
+tarjetas_mlimitecompra,Tarjetas: límite de compra
+tarjetas_mpagado,Tarjetas: pagos del mes
+tarjetas_saldo_sobre_limite,Tarjetas: saldo sobre límite

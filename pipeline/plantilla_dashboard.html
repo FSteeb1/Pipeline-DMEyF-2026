@@ -73,7 +73,10 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 th { position: sticky; top: 0; background: var(--papel); font: 600 12px var(--sans); letter-spacing: .06em; text-transform: uppercase; text-align: left; padding: 9px 12px; border-bottom: 1.5px solid var(--azul-profundo); }
 section.franja th { background: var(--blanco); }
 td { padding: 9px 12px; border-bottom: 1px solid var(--linea); font-size: 15px; }
-td.var { font: 400 14px var(--mono); }
+td.var { font: 400 14px var(--sans); }
+td.var small { font: 400 12px var(--mono); color: var(--azul-gris); margin-left: 8px; }
+.resumen p { font: 400 19px/1.45 var(--serif); margin: 8px 0 0; max-width: 900px; }
+td.accion { font-size: 14px; color: var(--azul-gris); }
 td.n, th.n { text-align: right; }
 .critica { font: 500 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: #9c4a33; border: 1px solid #9c4a33; border-radius: 3px; padding: 1px 6px; }
 @media (max-width: 900px) {
@@ -94,12 +97,28 @@ td.n, th.n { text-align: right; }
 <div class="encabezado"><div class="ruta" id="ruta"></div><h1 id="titulo"></h1></div>
 
 <div class="vista" id="negocio">
+  <section class="franja">
+    <div class="rotulo">Resumen</div>
+    <div class="resumen" id="resumen"></div>
+  </section>
   <section>
     <div class="rotulo" id="rotulo-campana"></div>
     <div class="conclusion" id="conclusion-campana"></div>
     <div class="fila" id="fila-campana"></div>
   </section>
   <section class="franja">
+    <div class="rotulo">Quiénes son los contactados</div>
+    <div class="conclusion" id="conclusion-perfiles"></div>
+    <div id="bloque-perfiles">
+      <div class="columnas">
+        <div><div class="cabecera-grafico"><h3>Perfil de los clientes, en %</h3></div><div id="g-perfiles"></div></div>
+        <div class="lectura" id="lectura-perfiles"></div>
+      </div>
+      <div class="tabla"><table><thead><tr><th>Perfil</th><th class="n">Contactados</th><th class="n" id="th-rentabilidad"></th><th>Observación</th></tr></thead><tbody id="tabla-perfiles"></tbody></table></div>
+      <p class="nota">Evaluar cada caso según su situación de deudor.</p>
+    </div>
+  </section>
+  <section>
     <div class="rotulo" id="rotulo-resultado"></div>
     <div class="conclusion" id="conclusion-resultado"></div>
     <div class="fila" id="fila-resultado"></div>
@@ -111,20 +130,6 @@ td.n, th.n { text-align: right; }
         <div id="g-resultado"></div>
       </div>
       <div><div class="cabecera-grafico"><h3 id="titulo-cascada"></h3></div><div id="g-cascada"></div></div>
-    </div>
-  </section>
-  <section>
-    <div class="cabecera-grafico"><div class="rotulo">Modelo alternativo</div><div class="segmentos" data-grupo="alternativo" id="selector-alternativo"></div></div>
-    <div class="conclusion" id="conclusion-alternativo"></div>
-    <div class="fila" id="fila-alternativo"></div>
-    <div class="columnas" id="bloque-alternativo">
-      <div>
-        <div class="cabecera-grafico"><h3>Alternativo menos actual</h3>
-          <div class="segmentos" data-grupo="vista-diferencia"><button aria-pressed="true" data-valor="mensual">Mensual</button><button aria-pressed="false" data-valor="acumulada">Acumulada</button></div>
-        </div>
-        <div id="g-diferencia"></div>
-      </div>
-      <div class="lectura" id="lectura-alternativo"></div>
     </div>
   </section>
 </div>
@@ -144,6 +149,20 @@ td.n, th.n { text-align: right; }
     </div>
   </section>
   <section class="franja">
+    <div class="cabecera-grafico"><div class="rotulo">Modelo alternativo</div><div class="segmentos" data-grupo="alternativo" id="selector-alternativo"></div></div>
+    <div class="conclusion" id="conclusion-alternativo"></div>
+    <div class="fila" id="fila-alternativo"></div>
+    <div class="columnas" id="bloque-alternativo">
+      <div>
+        <div class="cabecera-grafico"><h3>Alternativo menos actual</h3>
+          <div class="segmentos" data-grupo="vista-diferencia"><button aria-pressed="true" data-valor="mensual">Mensual</button><button aria-pressed="false" data-valor="acumulada">Acumulada</button></div>
+        </div>
+        <div id="g-diferencia"></div>
+      </div>
+      <div class="lectura" id="lectura-alternativo"></div>
+    </div>
+  </section>
+  <section>
     <div class="rotulo">Estabilidad</div>
     <div class="conclusion" id="conclusion-estabilidad"></div>
     <div class="mitades">
@@ -154,7 +173,7 @@ td.n, th.n { text-align: right; }
         <div class="tabla diez" id="tabla-importancia"></div></div>
     </div>
   </section>
-  <section>
+  <section class="franja">
     <div class="rotulo">Operación</div>
     <div class="conclusion" id="conclusion-tiempo"></div>
     <div id="g-tiempos"></div>
@@ -203,6 +222,7 @@ const CONF = { displaylogo: false, responsive: true, displayModeBar: false };
 const MESES = DATOS.meses, EST = DATOS.estrategias, ACTUAL = EST[0];
 EST.forEach((e, i) => e.color = COLORES[i % COLORES.length]);
 const ALTERNATIVOS = EST.slice(1);
+const nombreVar = v => (DATOS.nombres || {})[v] || v;
 const nombreMes = mes => NOMBRES[mes % 100 - 1], corto = mes => nombreMes(mes).slice(0, 3);
 const etiqueta = mes => `${corto(mes)} ${Math.floor(mes / 100)}`;
 const coma = (v, d = 1) => v.toFixed(d).replace(".", ",");
@@ -236,6 +256,7 @@ const resaltar = (lista, elegido, color) => lista.map(x => x === elegido ? color
 // ---------- Negocio ----------
 function vistaNegocio() {
   const m = MESES[estado.i], anterior = MESES[estado.i - 1];
+  $("resumen").innerHTML = (m.resumen || []).map(f => `<p>${f}</p>`).join("");
   $("rotulo-campana").textContent = "Campaña de " + nombreMes(m.mes).toLowerCase();
   $("conclusion-campana").textContent = `Contactar a ${miles(m.envios)} clientes, con una inversión de ${millones(m.costo)}.`;
   const delta = anterior ? m.envios - anterior.envios : null;
@@ -264,7 +285,40 @@ function vistaNegocio() {
     graficoResultado(lista, ultimo);
     graficoCascada(ultimo);
   }
-  vistaAlternativo(lista);
+  vistaPerfiles(lista);
+}
+
+// Quiénes son los contactados: los perfiles del video a Miranda y cuánto le dejaron al banco en el último año
+const PERFILES = DATOS.perfiles || {}, ORDEN_PERFILES = Object.keys(PERFILES);
+function vistaPerfiles(lista) {
+  const m = MESES[estado.i], c = m.contactados, hay = c && !c.sin_perfiles && ORDEN_PERFILES.length;
+  $("bloque-perfiles").hidden = !hay;
+  if (!hay) {
+    $("conclusion-perfiles").textContent = c && c.sin_perfiles ? "Este mes llegó sin alguna de las variables de los perfiles (ver Avisos)." : "Sin datos de los contactados de este mes.";
+    return;
+  }
+  const n = p => c.clientes[p] || 0, total = suma(ORDEN_PERFILES.map(n));
+  const mayor = ORDEN_PERFILES.reduce((a, b) => n(b) > n(a) ? b : a);
+  $("conclusion-perfiles").textContent = `${PERFILES[mayor].nombre}: ${miles(n(mayor))} de los ${miles(total)} contactados.`;
+  const ref = [...lista].reverse().find(x => x.medido.perfiles_bajas), y = ORDEN_PERFILES.map(p => PERFILES[p].nombre);
+  const trazas = [{ type: "bar", orientation: "h", name: "Contactados", y, x: ORDEN_PERFILES.map(p => 100 * n(p) / total),
+    marker: { color: ACTUAL.color, cornerradius: 3 }, hovertemplate: "%{x:.0f}%<extra>Contactados</extra>" }];
+  if (ref) {
+    const b = ref.medido.perfiles_bajas, tb = suma(ORDEN_PERFILES.map(p => b[p] || 0));
+    trazas.push({ type: "bar", orientation: "h", name: `Se fueron en ${nombreMes(ref.mes).toLowerCase()}`, y,
+      x: ORDEN_PERFILES.map(p => 100 * (b[p] || 0) / tb), marker: { color: "#9fb0c4", cornerradius: 3 }, hovertemplate: "%{x:.0f}%<extra>Se fueron</extra>" });
+  }
+  dibujar("g-perfiles", trazas, base(250, { yaxis: { type: "category", autorange: "reversed", automargin: true, gridcolor: "rgba(0,0,0,0)", tickfont: { family: SANS, size: 13 } },
+    layout: { barmode: "group", bargap: 0.3, hovermode: "closest", margin: { l: 10, r: 10, t: 26, b: 30 },
+      xaxis: { type: "linear", ticksuffix: "%", gridcolor: C.linea, zeroline: false, tickfont: { family: MONO, size: 12 } } } }));
+  $("lectura-perfiles").innerHTML = "<p>Perfiles de los clientes que se van, del análisis para Miranda. Dicen quiénes son los contactados, no por qué se van: muchos de ellos se van a quedar.</p>"
+    + (ref ? `<p>En gris, cómo se repartieron los que se fueron en ${nombreMes(ref.mes).toLowerCase()}, el último mes medido.</p>` : "");
+  const otroMes = c.mes_rentabilidad && c.mes_rentabilidad !== m.mes;
+  $("th-rentabilidad").textContent = "Le dejaron al banco en el último año" + (otroMes ? `, según ${nombreMes(c.mes_rentabilidad).toLowerCase()} (ver Avisos)` : "");
+  $("tabla-perfiles").innerHTML = ORDEN_PERFILES.map(p => `<tr><td>${PERFILES[p].nombre}</td>
+    <td class="n mono">${miles(n(p))} <span style="color:var(--azul-gris)">(${Math.round(100 * n(p) / total)}%)</span></td>
+    <td class="n mono">${c.rentabilidad && c.rentabilidad[p] != null ? millones(c.rentabilidad[p]) : "–"}</td>
+    <td class="accion">${PERFILES[p].observacion || ""}</td></tr>`).join("");
 }
 
 function graficoResultado(lista, ultimo) {
@@ -305,14 +359,14 @@ function vistaAlternativo(lista) {
   const pares = alt ? lista.filter(m => m.medido.ganancia[alt.clave] != null) : [];
   $("bloque-alternativo").hidden = !pares.length;
   if (!alt || !pares.length) {
-    $("conclusion-alternativo").textContent = alt ? `${alt.nombre_negocio}: todavía sin meses medidos.` : "No hay modelo alternativo.";
+    $("conclusion-alternativo").textContent = alt ? `${alt.nombre}: todavía sin meses medidos.` : "No hay modelo alternativo.";
     $("fila-alternativo").innerHTML = ""; return;
   }
   const dif = pares.map(m => m.medido.ganancia[alt.clave] - m.medido.ganancia[ACTUAL.clave]);
   const regla = DATOS.regla, ultimos = dif.slice(-regla.meses_mirados), ganados = ultimos.filter(d => d > 0).length;
   const cumple = ultimos.length === regla.meses_mirados && ganados >= regla.meses_ganados && suma(ultimos) > (regla.margen_acumulado || 0);
-  $("conclusion-alternativo").textContent = cumple ? `${alt.nombre_negocio} cumple la regla de cambio: conviene evaluar reemplazar al modelo actual.`
-    : ultimos.length < regla.meses_mirados ? `${alt.nombre_negocio}: todavía en observación.` : `${alt.nombre_negocio} no supera al modelo actual: se mantiene el actual.`;
+  $("conclusion-alternativo").textContent = cumple ? `${alt.nombre} cumple la regla de cambio: conviene evaluar reemplazar al modelo actual.`
+    : ultimos.length < regla.meses_mirados ? `${alt.nombre}: todavía en observación.` : `${alt.nombre} no supera al modelo actual: se mantiene el actual.`;
   const acum = suma(dif);
   $("fila-alternativo").innerHTML = `
     <div class="dato"><div class="v">${acum >= 0 ? "+" : "−"} ${millones(Math.abs(acum))}</div><div class="t">diferencia acumulada</div><div class="d">contra el modelo actual</div></div>
@@ -339,6 +393,7 @@ function vistaModelo() {
   if (!ultimo) $("conclusion-modelo").textContent = "Todavía no hay meses medidos.";
   else if (metrica === "curva") graficoCurva(ultimo);
   else graficoSerie(lista, metrica);
+  vistaAlternativo(lista);
 
   const procesados = MESES.slice(0, estado.i + 1), psi = m.psi_score[ACTUAL.modelo];
   $("conclusion-estabilidad").textContent = psi == null ? "Todavía no hay un mes anterior para comparar el score."
@@ -365,17 +420,23 @@ function tablaImportancia() {
   if (!m.importancia.length) { $("tabla-importancia").innerHTML = '<p class="sin-dato">Sin modelos guardados para este mes.</p>'; return; }
   const anterior = MESES[estado.i - 1], previa = anterior ? anterior.importancia.map(([v]) => v) : [];
   const filas = m.importancia.map(([v, p], k) => ({ v, p, puesto: k + 1, antes: anterior ? previa.indexOf(v) + 1 : null }))
-    .filter(f => f.v.toLowerCase().includes(texto))
+    .filter(f => (f.v + " " + nombreVar(f.v)).toLowerCase().includes(texto))
     .filter(f => filtro === "todas" || (f.antes !== null && ({ nuevas: f.antes === 0, subieron: f.antes > f.puesto, bajaron: f.antes > 0 && f.antes < f.puesto })[filtro]));
   const previo = f => f.antes === null ? "" : f.antes === 0 ? "nueva" : "#" + f.antes;
   $("tabla-importancia").innerHTML = `<table><thead><tr><th>#</th><th>Variable</th><th class="n">% de la importancia</th><th class="n">Mes anterior</th></tr></thead><tbody>`
-    + (filas.length ? filas.map(f => `<tr><td class="mono">${f.puesto}</td><td class="var">${f.v}</td><td class="n mono">${coma(f.p, f.p < 0.1 ? 2 : 1)}</td><td class="n mono">${previo(f)}</td></tr>`).join("")
+    + (filas.length ? filas.map(f => `<tr><td class="mono">${f.puesto}</td><td class="var">${nombreVar(f.v)}<small>${f.v}</small></td><td class="n mono">${coma(f.p, f.p < 0.1 ? 2 : 1)}</td><td class="n mono">${previo(f)}</td></tr>`).join("")
       : '<tr><td colspan="4" class="sin-dato">Ninguna variable con ese filtro.</td></tr>') + "</tbody></table>";
 }
 
 const SERIES_MODELO = {
   auc: { titulo: "AUC por mes", conclusion: "Capacidad de cada modelo para ordenar a los clientes según su riesgo.",
-    lectura: "<p>1 es un orden perfecto; 0,5, el azar. Mira todo el ranking, no solo el corte.</p>", hover: "%{y:.3f}", yaxis: { tickformat: ".3f" }, referencia: null },
+    lectura: lista => {
+      const u = lista[lista.length - 1], a = u.medido.auc[ACTUAL.modelo];
+      if (a == null) return "";
+      const previo = lista.length > 1 ? lista[lista.length - 2] : null, b = previo ? previo.medido.auc[ACTUAL.modelo] : null;
+      return `<p>En ${nombreMes(u.mes).toLowerCase()}, el modelo actual ubicó más arriba al cliente que se fue en ${Math.round(100 * a)} de cada 100 comparaciones contra uno que se quedó.</p>`
+        + (b == null ? "" : `<p>En ${nombreMes(previo.mes).toLowerCase()} fueron ${Math.round(100 * b)}.</p>`);
+    }, hover: "%{y:.3f}", yaxis: { tickformat: ".3f" }, referencia: null },
   lift: { titulo: "Lift en el corte", conclusion: "Cuántas veces más bajas hay entre los contactados que en el total de clientes.",
     lectura: "<p>Precisión de los envíos dividida por la tasa de bajas del mes, en el corte de cada estrategia. 1× es contactar al azar.</p>",
     hover: "%{y:.1f}×", yaxis: { rangemode: "tozero", ticksuffix: "×" }, referencia: 1 },
@@ -387,7 +448,7 @@ function graficoSerie(lista, metrica) {
   const s = SERIES_MODELO[metrica], x = lista.map(m => etiqueta(m.mes));
   $("titulo-modelo").textContent = s.titulo;
   $("conclusion-modelo").textContent = s.conclusion;
-  $("lectura-modelo").innerHTML = s.lectura;
+  $("lectura-modelo").innerHTML = typeof s.lectura === "function" ? s.lectura(lista) : s.lectura;
   // Un mes medido antes de existir la métrica no la trae: queda como hueco
   const trazas = EST.map(e => ({ type: "scatter", mode: "lines+markers", name: e.nombre, x, y: lista.map(m => (m.medido[metrica] || {})[e.modelo]),
     line: { color: e.color, width: 2.5 }, marker: { size: 8, line: { color: "#fff", width: 2 } }, hovertemplate: s.hover }));
@@ -417,8 +478,8 @@ function vistaAvisos() {
 }
 function tablaAnuladas() {
   const m = MESES[estado.i], solo = $("solo-criticas").checked, texto = $("buscar").value.toLowerCase();
-  const filas = m.anuladas.filter(([v, , critica]) => (!solo || critica) && v.toLowerCase().includes(texto));
-  $("tabla-anuladas").innerHTML = filas.length ? filas.map(([v, p, critica]) => `<tr><td class="var">${v}</td><td>${critica ? '<span class="critica">crítica</span>' : ""}</td><td class="n mono">${p == null ? "" : coma(p, 2)}</td></tr>`).join("")
+  const filas = m.anuladas.filter(([v, , critica]) => (!solo || critica) && (v + " " + nombreVar(v)).toLowerCase().includes(texto));
+  $("tabla-anuladas").innerHTML = filas.length ? filas.map(([v, p, critica]) => `<tr><td class="var">${nombreVar(v)}<small>${v}</small></td><td>${critica ? '<span class="critica">crítica</span>' : ""}</td><td class="n mono">${p == null ? "" : coma(p, 2)}</td></tr>`).join("")
     : '<tr><td colspan="3" class="sin-dato">Ninguna variable en cero ni faltante.</td></tr>';
 }
 function graficoDrift() {
@@ -426,7 +487,7 @@ function graficoDrift() {
   const filas = d.variables.map((v, k) => k).filter(k => !solo || criticas.has(d.variables[k]));
   if (!filas.length) { Plotly.purge("g-drift"); return; }
   const clase = p => p == null ? null : p < 0 ? 3 : p > 0.25 ? 2 : p > 0.1 ? 1 : 0;
-  dibujar("g-drift", [{ type: "heatmap", x: d.meses.map(etiqueta), y: filas.map(k => d.variables[k]),
+  dibujar("g-drift", [{ type: "heatmap", x: d.meses.map(etiqueta), y: filas.map(k => nombreVar(d.variables[k])),
     z: filas.map(k => d.valores[k].map(clase)), text: filas.map(k => d.valores[k].map(p => p == null ? "" : p < 0 ? "en cero" : coma(p, 2))),
     texttemplate: "%{text}", textfont: { family: MONO, size: 12 }, zmin: -0.5, zmax: 3.5, xgap: 3, ygap: 3,
     colorscale: [[0, "#f3f5f8"], [0.25, "#f3f5f8"], [0.25, "#bcd0e6"], [0.5, "#bcd0e6"], [0.5, "#2b65a6"], [0.75, "#2b65a6"], [0.75, C.alerta], [1, C.alerta]],
@@ -435,7 +496,8 @@ function graficoDrift() {
     base(Math.max(240, 30 * filas.length + 60), { yaxis: { autorange: "reversed", automargin: true, gridcolor: "rgba(0,0,0,0)", tickfont: { family: MONO, size: 13 } },
       layout: { margin: { l: 10, r: 10, t: 30, b: 10 }, hovermode: "closest", xaxis: { side: "top", type: "category", showgrid: false, linecolor: "rgba(0,0,0,0)", ticks: "" } } }));
   const g = $("g-drift");
-  if (!g.conClick) { g.on("plotly_click", ev => { estado.variable = ev.points[0].y; vistaDistribucion(); }); g.conClick = true; }
+  g.filas = filas.map(k => d.variables[k]);
+  if (!g.conClick) { g.on("plotly_click", ev => { estado.variable = g.filas[ev.points[0].pointIndex[0]]; vistaDistribucion(); }); g.conClick = true; }
 }
 
 // Distribución de una variable mes a mes: cómo y hacia dónde cambió, además del PSI del mapa
@@ -452,18 +514,18 @@ function vistaDistribucion() {
   const dist = DATOS.distribuciones, variables = DATOS.drift.variables, criticas = new Set(DATOS.criticas);
   if (!variables.length || !dist.meses.length) { $("conclusion-distribucion").textContent = "Sin datos guardados para mostrar."; return; }
   const v = variableElegida(), d = dist.variables[v], hoy = MESES[estado.i].mes;
-  $("variable-distribucion").innerHTML = variables.map(x => `<option value="${x}" ${x === v ? "selected" : ""}>${x}${criticas.has(x) ? " (crítica)" : ""}</option>`).join("");
+  $("variable-distribucion").innerHTML = variables.map(x => `<option value="${x}" ${x === v ? "selected" : ""}>${nombreVar(x)}${criticas.has(x) ? " (crítica)" : ""}</option>`).join("");
   // Hasta el mes elegido: lo posterior todavía no se conocía
   const idx = dist.meses.map((m, k) => k).filter(k => dist.meses[k] <= hoy), x = idx.map(k => etiqueta(dist.meses[k]));
   const k1 = idx[idx.length - 1], k0 = idx.length > 1 ? idx[idx.length - 2] : null;
   const q1 = d.percentiles[k1], q0 = k0 === null ? null : d.percentiles[k0];
   let texto;
-  if (d.nulos[k1] > 0.99) texto = `En ${nombreMes(hoy).toLowerCase()}, ${v} llegó en cero o faltó: el modelo no la usó.`;
+  if (d.nulos[k1] > 0.99) texto = `En ${nombreMes(hoy).toLowerCase()}, "${nombreVar(v)}" llegó en cero o faltó: el modelo no la usó.`;
   else if (q1 && q0 && k0 !== null) {
     const cambio = q0[2] ? 100 * (q1[2] - q0[2]) / Math.abs(q0[2]) : null;
     texto = `La mediana pasó de ${valorCorto(q0[2])} a ${valorCorto(q1[2])}${cambio === null ? "" : ` (${cambio >= 0 ? "+" : "−"}${coma(Math.abs(cambio))}%)`}`
       + ` y los clientes en cero, del ${coma(100 * d.ceros[k0])}% al ${coma(100 * d.ceros[k1])}%.`;
-  } else texto = `${v}: sin un mes anterior para comparar.`;
+  } else texto = `${nombreVar(v)}: sin un mes anterior para comparar.`;
   $("conclusion-distribucion").textContent = texto;
   const color = k => k === k1 ? ACTUAL.color : "#9fb0c4";
   dibujar("g-distribucion", idx.filter(k => d.percentiles[k]).map(k => ({ type: "box", x: [etiqueta(dist.meses[k])],
@@ -487,7 +549,7 @@ function menu() {
   const diag = MESES[estado.i].diagnostico.clase;
   $("lista-vistas").innerHTML = [["negocio", "Negocio"], ["modelo", "Modelo"], ["avisos", "Avisos"]].map(([v, n]) =>
     `<li><button data-vista="${v}" aria-current="${v === estado.vista}"><span>${n}</span>${v === "avisos" ? `<small>${diag}</small>` : ""}</button></li>`).join("");
-  $("selector-alternativo").innerHTML = ALTERNATIVOS.map(a => `<button data-valor="${a.clave}" aria-pressed="${a.clave === estado.alternativo}">${a.nombre_negocio}</button>`).join("");
+  $("selector-alternativo").innerHTML = ALTERNATIVOS.map(a => `<button data-valor="${a.clave}" aria-pressed="${a.clave === estado.alternativo}">${a.nombre}</button>`).join("");
 }
 function actualizar() {
   menu();

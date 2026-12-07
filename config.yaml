@@ -234,6 +234,26 @@ modelos:
     excluir_meses_con_criticas_anuladas: true
     sacar_derivadas_de_fechas: true
 
+# Perfiles de los clientes que se van, del análisis para el video a Miranda (Primera Competencia). El dashboard los
+# usa para describir a los contactados de cada mes; no cambian los envíos. No se sugieren acciones. Reglas sin montos en pesos, en orden:
+# cada cliente queda en el primer perfil que cumple. Elegidas con 2021 (coinciden con el video en el 82,8%) y
+# probadas en los BAJA+2 de 2019 (experimentos/perfiles_2019.py: a menos de 5 puntos de las proporciones del video)
+perfiles:
+  # Endeudados: sin sueldo, cuenta en rojo, hasta esta cantidad de movimientos en 3 meses y sin consumo con Visa
+  movimientos_endeudados: 28
+  # Activos: sin sueldo y al menos esta cantidad de movimientos en 3 meses
+  movimientos_activos: 45
+  textos:
+    sueldo:
+      nombre: Cobran el sueldo acá
+    activos:
+      nombre: Activos, con el sueldo en otro banco
+    endeudados:
+      nombre: Endeudados que casi no operan
+      observacion: Revisar su situación de deudor
+    casi_no_usan:
+      nombre: Casi no usan el banco
+
 # Historia curada (pipeline/features.py): razones contra el promedio de 3 meses, el máximo de 4 y toda la historia, y
 # máximo y rango de 6 meses. Son las variables de mayor importancia del ponderado de 201910, sin las fechas, las
 # banderas y la edad y la antigüedad, que crecen solas. Las usa el campeón (historia_curada: true); se calculan para
