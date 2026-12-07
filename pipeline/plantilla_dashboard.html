@@ -111,10 +111,10 @@ td.n, th.n { text-align: right; }
     <div class="conclusion" id="conclusion-perfiles"></div>
     <div id="bloque-perfiles">
       <div class="columnas">
-        <div><div class="cabecera-grafico"><h3>Perfil de los clientes, en %</h3></div><div id="g-perfiles"></div></div>
+        <div><div class="cabecera-grafico"><h3>Grupos de clientes, en %</h3></div><div id="g-perfiles"></div></div>
         <div class="lectura" id="lectura-perfiles"></div>
       </div>
-      <div class="tabla"><table><thead><tr><th>Perfil</th><th class="n">Contactados</th><th class="n" id="th-rentabilidad"></th><th>Observación</th></tr></thead><tbody id="tabla-perfiles"></tbody></table></div>
+      <div class="tabla"><table><thead><tr><th>Grupo</th><th class="n">Contactados</th><th class="n" id="th-rentabilidad"></th><th>Observación</th></tr></thead><tbody id="tabla-perfiles"></tbody></table></div>
       <p class="nota">Evaluar cada caso según su situación de deudor.</p>
     </div>
   </section>
@@ -294,7 +294,7 @@ function vistaPerfiles(lista) {
   const m = MESES[estado.i], c = m.contactados, hay = c && !c.sin_perfiles && ORDEN_PERFILES.length;
   $("bloque-perfiles").hidden = !hay;
   if (!hay) {
-    $("conclusion-perfiles").textContent = c && c.sin_perfiles ? "Este mes llegó sin alguna de las variables de los perfiles (ver Avisos)." : "Sin datos de los contactados de este mes.";
+    $("conclusion-perfiles").textContent = c && c.sin_perfiles ? sinGrupos(m, c) : "Sin datos de los contactados de este mes.";
     return;
   }
   const n = p => c.clientes[p] || 0, total = suma(ORDEN_PERFILES.map(n));
@@ -311,14 +311,26 @@ function vistaPerfiles(lista) {
   dibujar("g-perfiles", trazas, base(250, { yaxis: { type: "category", autorange: "reversed", automargin: true, gridcolor: "rgba(0,0,0,0)", tickfont: { family: SANS, size: 13 } },
     layout: { barmode: "group", bargap: 0.3, hovermode: "closest", margin: { l: 10, r: 10, t: 26, b: 30 },
       xaxis: { type: "linear", ticksuffix: "%", gridcolor: C.linea, zeroline: false, tickfont: { family: MONO, size: 12 } } } }));
-  $("lectura-perfiles").innerHTML = "<p>Perfiles de los clientes que se van, del análisis para Miranda. Dicen quiénes son los contactados, no por qué se van: muchos de ellos se van a quedar.</p>"
+  $("lectura-perfiles").innerHTML = "<p>Grupos armados con los clientes que se fueron, del análisis para Miranda. Dicen quiénes son los contactados, no por qué se van: muchos de ellos se van a quedar.</p>"
     + (ref ? `<p>En gris, cómo se repartieron los que se fueron en ${nombreMes(ref.mes).toLowerCase()}, el último mes medido.</p>` : "");
   const otroMes = c.mes_rentabilidad && c.mes_rentabilidad !== m.mes;
-  $("th-rentabilidad").textContent = "Le dejaron al banco en el último año" + (otroMes ? `, según ${nombreMes(c.mes_rentabilidad).toLowerCase()} (ver Avisos)` : "");
+  $("th-rentabilidad").textContent = "Le dejaron al banco en el último año" + (otroMes ? ` ${datoDeOtroMes(m, c)}` : "");
   $("tabla-perfiles").innerHTML = ORDEN_PERFILES.map(p => `<tr><td>${PERFILES[p].nombre}</td>
     <td class="n mono">${miles(n(p))} <span style="color:var(--azul-gris)">(${Math.round(100 * n(p) / total)}%)</span></td>
     <td class="n mono">${c.rentabilidad && c.rentabilidad[p] != null ? millones(c.rentabilidad[p]) : "–"}</td>
     <td class="accion">${PERFILES[p].observacion || ""}</td></tr>`).join("");
+}
+
+// Aclaración cuando la ganancia del último año sale de un mes anterior
+const datoDeOtroMes = (m, c) => `(dato de ${nombreMes(c.mes_rentabilidad).toLowerCase()}, porque ${nombreMes(m.mes).toLowerCase()} llegó sin ese dato: ver Avisos)`;
+// Mes sin alguna de las variables de los grupos: cuáles faltan y lo que dejaron al banco todos los contactados juntos
+function sinGrupos(m, c) {
+  const faltan = c.faltan.map(v => { const x = nombreVar(v); return x[0].toLowerCase() + x.slice(1); }), lista = faltan.length > 1 ? faltan.slice(0, -1).join(", ") + " y " + faltan.at(-1) : faltan[0];
+  let texto = `${nombreMes(m.mes)} llegó sin datos de ${lista}: este mes no se puede separar a los contactados en grupos.`;
+  if (c.rentabilidad_total != null)
+    texto += ` En el último año, los ${miles(c.total)} contactados le dejaron al banco ${millones(c.rentabilidad_total)}`
+      + (c.mes_rentabilidad !== m.mes ? ` ${datoDeOtroMes(m, c)}` : "") + ".";
+  return texto;
 }
 
 function graficoResultado(lista, ultimo) {

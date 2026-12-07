@@ -113,7 +113,8 @@ def diagnostico(segundos, criticas_anuladas, permanencia, psi_score):
     if psi_score is not None and psi_score > PSI_SCORE_QUE_AVISA:
         motivos.append("la distribución del score cambió más de lo habitual")
     if motivos:
-        return "revisar", (" y ".join(motivos) + ". Controlar la ganancia del mes cuando se mida.").capitalize()
+        texto = " y ".join(motivos) + ". Controlar la ganancia del mes cuando se mida."
+        return "revisar", texto[0].upper() + texto[1:]
     return "normal", "Los datos llegaron completos y el score se mantuvo estable."
 
 
@@ -242,21 +243,25 @@ def rentabilidad_disponible(mes):
 
 def contactados(mes, estrategia, ajustes):
     """Cuántos de los contactados por `estrategia` en `mes` caen en cada perfil y cuánto le dejaron al banco en el
-    último año. None si faltan las decisiones o los datos del mes."""
+    último año, en total y por perfil. Si el mes trae anulada alguna variable de las reglas, solo el total, con
+    `sin_perfiles` y la lista de las que faltan. None si faltan las decisiones o los datos del mes."""
     ruta = CARPETA_DECISIONES / f"{mes}.parquet"
     datos = leer_historia(mes, VARIABLES_DE_PERFIL)
     if not ruta.exists() or datos is None:
         return None
-    if not con_variables_de_perfil(datos):
-        return {"sin_perfiles": True}
     decisiones = pd.read_parquet(ruta)
     elegidos = decisiones.loc[(decisiones["estrategia"] == estrategia) & (decisiones["enviar"] == 1), ["numero_de_cliente"]]
+    rentabilidad, mes_rentabilidad = rentabilidad_disponible(mes)
+    resultado = {"total": len(elegidos), "mes_rentabilidad": mes_rentabilidad}
+    if rentabilidad is not None:
+        elegidos = elegidos.merge(rentabilidad, on="numero_de_cliente", how="left")
+        resultado["rentabilidad_total"] = round(float(elegidos["mrentabilidad_annual"].sum()))
+    if not con_variables_de_perfil(datos):
+        return {**resultado, "sin_perfiles": True, "faltan": [v for v in VARIABLES_DE_PERFIL if datos[v].isna().all()]}
     tabla = elegidos.merge(datos, on="numero_de_cliente", how="left")
     tabla["perfil"] = asignar_perfiles(tabla, ajustes)
-    rentabilidad, mes_rentabilidad = rentabilidad_disponible(mes)
-    resultado = {"clientes": tabla.groupby("perfil").size().to_dict(), "mes_rentabilidad": mes_rentabilidad}
+    resultado["clientes"] = tabla.groupby("perfil").size().to_dict()
     if rentabilidad is not None:
-        tabla = tabla.merge(rentabilidad, on="numero_de_cliente", how="left")
         resultado["rentabilidad"] = tabla.groupby("perfil")["mrentabilidad_annual"].sum().round(0).to_dict()
     return resultado
 
@@ -298,11 +303,12 @@ def resumen(meses, i, campeona):
         porcentaje = f"{100 * m['envios'] / m['clientes']:.1f}".replace(".", ",")
         frase = (f"En {nombre_mes} se contacta a {en_miles(m['envios'])} clientes ({porcentaje}% del total), "
                  f"con un costo de {en_millones(m['costo'])}")
-        rentabilidad = (m.get("contactados") or {}).get("rentabilidad")
-        if rentabilidad:
-            frase += f"; en el último año le dejaron al banco {en_millones(sum(rentabilidad.values()))}"
-            if m["contactados"]["mes_rentabilidad"] != m["mes"]:
-                frase += f" (dato de {NOMBRES_DE_MES[m['contactados']['mes_rentabilidad'] % 100 - 1]}: ver Avisos)"
+        c = m.get("contactados") or {}
+        if c.get("rentabilidad_total") is not None:
+            frase += f"; en el último año le dejaron al banco {en_millones(c['rentabilidad_total'])}"
+            if c["mes_rentabilidad"] != m["mes"]:
+                frase += (f" (dato de {NOMBRES_DE_MES[c['mes_rentabilidad'] % 100 - 1]}, porque {nombre_mes} llegó sin "
+                          "ese dato: ver Avisos)")
         frases.append(frase + ".")
     medidos = [x for x in meses[: i + 1] if x.get("medido") and x["medido"]["medido_en"] <= m["mes"]]
     if medidos:
