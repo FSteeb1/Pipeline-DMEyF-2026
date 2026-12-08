@@ -6,7 +6,9 @@ atrás y la tendencia de los últimos 4 meses. Además, sumas de las tarjetas Vi
 Si el cliente faltó un mes, el lag de ese mes queda NULL.
 Para las variables de `historia_curada` de config.yaml suma además razones contra su historia: contra el promedio de
 los 3 meses anteriores, contra el máximo de los 4 anteriores y contra el promedio de toda su historia, y el máximo y el
-rango de los últimos 6 meses. Los modelos las usan solo si tienen `historia_curada: true`.
+rango de los últimos 6 meses. Los modelos las usan solo si tienen `historia_curada: true`. Con
+historia_completa=True (modelos con `historia_curada: todas`) las calcula para todas las variables, salvo las fechas
+del calendario, la edad y la antigüedad, que crecen solas.
 features_vacias lista las que vienen en NULL para todos los clientes de un mes.
 """
 import sys
@@ -31,6 +33,8 @@ SUFIJOS_HISTORIA_CURADA = ("_razon_promedio3", "_razon_maximo4", "_razon_histori
 FECHAS_DEL_CALENDARIO = ["Visa_fechaalta", "Master_fechaalta", "Visa_Fvencimiento", "Master_Fvencimiento"]
 DERIVADAS_DE_FECHAS = tuple(f"{fecha}_{derivada}" for fecha in FECHAS_DEL_CALENDARIO
                             for derivada in ("delta1", "delta2", "relativo1", "relativo2", "tendencia4"))
+# Sin historia curada aunque se pida para todas: crecen solas, mes a mes
+SIN_HISTORIA_CURADA = FECHAS_DEL_CALENDARIO + ["cliente_edad", "cliente_antiguedad"]
 
 
 def periodo(mes):
@@ -63,8 +67,9 @@ def sumar_tarjetas():
     return sumas
 
 
-def calcular_features(meses, carpeta_historia=CARPETA_HISTORIA, ruta_esquema=ESQUEMA):
-    """Devuelve un DataFrame con numero_de_cliente, foto_mes y las features de los meses pedidos."""
+def calcular_features(meses, carpeta_historia=CARPETA_HISTORIA, ruta_esquema=ESQUEMA, historia_completa=False):
+    """Devuelve un DataFrame con numero_de_cliente, foto_mes y las features de los meses pedidos.
+    historia_completa: historia curada de todas las variables, no solo las de la lista de config.yaml."""
     variables = variables_base(ruta_esquema)
     desde = min(periodo(m) for m in meses) - MESES_DE_HISTORIA
     lista_meses = ", ".join(str(m) for m in meses)
@@ -113,7 +118,9 @@ def calcular_features(meses, carpeta_historia=CARPETA_HISTORIA, ruta_esquema=ESQ
     """
     with duckdb.connect() as con:
         features = con.execute(consulta).df()
-    curadas = historia_curada(meses, carpeta_historia)
+    con_historia = ([v for v in variables if v not in SIN_HISTORIA_CURADA] if historia_completa
+                    else variables_de_historia_curada())
+    curadas = historia_curada(meses, carpeta_historia, con_historia)
     if curadas is None:
         return features
     return features.merge(curadas, on=["numero_de_cliente", "foto_mes"], how="left")
@@ -126,11 +133,11 @@ def variables_de_historia_curada(ruta_config=CONFIG):
     return yaml.safe_load(ruta_config.read_text(encoding="utf-8")).get("historia_curada", [])
 
 
-def historia_curada(meses, carpeta_historia=CARPETA_HISTORIA):
+def historia_curada(meses, carpeta_historia=CARPETA_HISTORIA, variables=None):
     """Razones de cada variable de la historia curada contra su propia historia, y su máximo y rango de 6 meses.
     Usa toda la historia guardada (la razón contra la historia completa la necesita). Una razón con denominador 0 queda
-    NULL. None si config.yaml no define variables."""
-    variables = variables_de_historia_curada()
+    NULL. Sin `variables`, las de config.yaml. None si no hay variables."""
+    variables = variables_de_historia_curada() if variables is None else variables
     if not variables:
         return None
     hasta = max(periodo(m) for m in meses)

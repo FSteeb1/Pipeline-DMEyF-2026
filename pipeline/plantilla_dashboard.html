@@ -196,8 +196,9 @@ td.n, th.n { text-align: right; }
     <div class="tabla"><table><thead><tr><th>Variable</th><th>Tipo</th><th class="n">Cambio de distribución (PSI)</th></tr></thead><tbody id="tabla-anuladas"></tbody></table></div>
   </section>
   <section>
-    <div class="rotulo">Cambios de distribución</div>
-    <div class="conclusion">Cuánto cambió cada variable contra el mes anterior</div>
+    <div class="cabecera-grafico"><div class="rotulo">Cambios de distribución</div>
+      <div class="segmentos" data-grupo="referencia-drift"><button aria-pressed="true" data-valor="anterior">Contra el mes anterior</button><button aria-pressed="false" data-valor="entrenamiento">Contra el entrenamiento</button></div></div>
+    <div class="conclusion" id="conclusion-drift"></div>
     <div class="filtros"><label><input type="checkbox" id="drift-criticas"> Solo críticas</label></div>
     <div id="g-drift"></div>
     <p class="nota">Tocá una variable del mapa para ver abajo cómo cambió.</p>
@@ -234,7 +235,7 @@ const millones = v => "$ " + coma(v / 1e6) + " M";
 const suma = a => a.reduce((x, y) => x + y, 0);
 const sumarMeses = (mes, n) => { const p = Math.floor(mes / 100) * 12 + (mes % 100) - 1 + n; return Math.floor(p / 12) * 100 + (p % 12) + 1; };
 
-const estado = { i: MESES.length - 1, vista: "negocio", "metrica-resultado": "ganancia", "vista-diferencia": "mensual", "poblacion-grupos": "contactados",
+const estado = { i: MESES.length - 1, vista: "negocio", "metrica-resultado": "ganancia", "vista-diferencia": "mensual", "poblacion-grupos": "contactados", "referencia-drift": "anterior",
   "metrica-modelo": "auc", alternativo: ALTERNATIVOS.length ? ALTERNATIVOS[0].clave : null, variable: null };
 const $ = id => document.getElementById(id);
 
@@ -522,7 +523,11 @@ function tablaAnuladas() {
     : '<tr><td colspan="3" class="sin-dato">Ninguna variable en cero ni faltante.</td></tr>';
 }
 function graficoDrift() {
-  const d = DATOS.drift, solo = $("drift-criticas").checked, criticas = new Set(DATOS.criticas);
+  const contraEntrenamiento = estado["referencia-drift"] === "entrenamiento";
+  const d = contraEntrenamiento ? DATOS.drift_entrenamiento : DATOS.drift, solo = $("drift-criticas").checked, criticas = new Set(DATOS.criticas);
+  $("conclusion-drift").textContent = contraEntrenamiento
+    ? "Cuánto cambió cada variable contra los meses con que se entrenó el modelo actual"
+    : "Cuánto cambió cada variable contra el mes anterior";
   const filas = d.variables.map((v, k) => k).filter(k => !solo || criticas.has(d.variables[k]));
   if (!filas.length) { Plotly.purge("g-drift"); return; }
   const clase = p => p == null ? null : p < 0 ? 3 : p > 0.25 ? 2 : p > 0.1 ? 1 : 0;
@@ -541,16 +546,17 @@ function graficoDrift() {
 
 // Distribución de una variable mes a mes: cómo y hacia dónde cambió, además del PSI del mapa
 const valorCorto = v => Math.abs(v) >= 100 ? miles(v) : coma(v, 2);
+const VARIABLES_DISTRIBUCION = Object.keys(DATOS.distribuciones.variables);
 function variableElegida() {
   const d = DATOS.drift, k = d.meses.indexOf(MESES[estado.i].mes);
-  if (estado.variable && d.variables.includes(estado.variable)) return estado.variable;
+  if (estado.variable && VARIABLES_DISTRIBUCION.includes(estado.variable)) return estado.variable;
   // Si no se eligió ninguna, la que más cambió en el mes, sin contar las anuladas
   let mejor = d.variables[0], maximo = -Infinity;
   d.variables.forEach((v, j) => { const p = d.valores[j][k]; if (p != null && p >= 0 && p > maximo) { maximo = p; mejor = v; } });
   return mejor;
 }
 function vistaDistribucion() {
-  const dist = DATOS.distribuciones, variables = DATOS.drift.variables, criticas = new Set(DATOS.criticas);
+  const dist = DATOS.distribuciones, variables = VARIABLES_DISTRIBUCION, criticas = new Set(DATOS.criticas);
   if (!variables.length || !dist.meses.length) { $("conclusion-distribucion").textContent = "Sin datos guardados para mostrar."; return; }
   const v = variableElegida(), d = dist.variables[v], hoy = MESES[estado.i].mes;
   $("variable-distribucion").innerHTML = variables.map(x => `<option value="${x}" ${x === v ? "selected" : ""}>${nombreVar(x)}${criticas.has(x) ? " (crítica)" : ""}</option>`).join("");

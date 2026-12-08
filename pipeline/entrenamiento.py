@@ -102,9 +102,9 @@ def pesos_por_clase(clase, pesos):
     return np.select([clase == c for c in pesos], list(pesos.values()), 1.0)
 
 
-def armar_datos(meses, columna_clase):
+def armar_datos(meses, columna_clase, historia_completa=False):
     """Features y clase de todos los clientes de los meses pedidos."""
-    features = calcular_features(meses)
+    features = calcular_features(meses, historia_completa=historia_completa)
     with duckdb.connect() as con:
         clases = con.execute(f"""
             SELECT numero_de_cliente, foto_mes, {columna_clase} AS clase
@@ -148,18 +148,29 @@ def anotar_en_registro(fila):
     guardar(lambda ruta: registro.to_csv(ruta, index=False), REGISTRO)
 
 
-def entrenar(mes, nombre, config=None, sin_features=()):
-    """Entrena el modelo `nombre` de config.yaml para predecir `mes`. Devuelve las rutas de los modelos.
-    sin_features: columnas que no se usan (las vacías del mes a puntuar, ver features.features_vacias)."""
-    config = config or leer_config()
+def ventana_de_entrenamiento(mes, nombre, config):
+    """Meses con que el modelo `nombre` se entrena para predecir `mes`, con sus reglas de exclusión."""
     ajustes = config["modelos"][nombre]
     criticas = leer_criticas(config) if ajustes.get("excluir_meses_con_criticas_anuladas") else []
 
     def con_criticas_anuladas(m):
         return bool(criticas_anuladas(m, criticas)) if criticas else False
 
-    meses = meses_de_entrenamiento(mes, ajustes["meses_atras_desde"], ajustes["meses_atras_hasta"],
-                                   con_criticas_anuladas)
+    return meses_de_entrenamiento(mes, ajustes["meses_atras_desde"], ajustes["meses_atras_hasta"],
+                                  con_criticas_anuladas)
+
+
+def usa_historia_completa(ajustes):
+    """historia_curada: todas pide la historia curada de todas las variables, no solo las de la lista."""
+    return ajustes.get("historia_curada") == "todas"
+
+
+def entrenar(mes, nombre, config=None, sin_features=()):
+    """Entrena el modelo `nombre` de config.yaml para predecir `mes`. Devuelve las rutas de los modelos.
+    sin_features: columnas que no se usan (las vacías del mes a puntuar, ver features.features_vacias)."""
+    config = config or leer_config()
+    ajustes = config["modelos"][nombre]
+    meses = ventana_de_entrenamiento(mes, nombre, config)
     params, pesos, arboles, prueba = leer_hiperparametros(ajustes["hiperparametros"])
     if ajustes.get("hilos"):
         params["num_threads"] = ajustes["hilos"]
@@ -170,7 +181,7 @@ def entrenar(mes, nombre, config=None, sin_features=()):
         params["neg_bagging_fraction"] = ajustes["continua_por_arbol"]
 
     inicio = time.time()
-    todos = armar_datos(meses, ajustes["clase"])
+    todos = armar_datos(meses, ajustes["clase"], usa_historia_completa(ajustes))
     # Clases que no entran al entrenamiento: ni como bajas ni como clientes que se quedan
     if ajustes.get("sacar_clases"):
         todos = todos[~todos["clase"].isin(ajustes["sacar_clases"])]
