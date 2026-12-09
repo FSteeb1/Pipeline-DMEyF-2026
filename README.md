@@ -31,7 +31,6 @@ Cada archivo se procesa una sola vez y en orden: para procesar un mes tiene que 
 | Entrenamiento | `pipeline/entrenamiento.py` | Reentrena cada modelo con su ventana de tres meses. |
 | Scoring | `pipeline/scoring.py`, `pipeline/calibracion.py` | Calcula los scores de los clientes y los transforma en probabilidades calibradas. |
 | Segunda etapa | `pipeline/segunda_etapa.py` | Reordena la franja de clientes con mayor incertidumbre del ranking de un modelo, como estrategia en prueba. |
-| Ensamble | `pipeline/ensamble.py` | Promedia el puesto que le dan a cada cliente el modelo principal y el competidor, como estrategia en prueba. No entrena. |
 | Decisión | `pipeline/decision.py` | Determina qué clientes se seleccionan en cada estrategia y genera la salida de la principal. |
 | Desempeño | `pipeline/desempeno.py`, `pipeline/ganancia.py` | Evalúa las estrategias en el mes de hace dos meses, cuyas bajas ya se conocen, y calcula sus ganancias. |
 | Reporte | `pipeline/reporte.py`, `pipeline/dashboard.py` | Actualiza la tabla histórica de métricas y genera el dashboard. |
@@ -49,7 +48,6 @@ Todo está en `config.yaml`.
 | `sin_baja3_reciente_proporcion` | Competidor | LightGBM con BAJA+2 y BAJA+1 con peso; entrena con m−4 a m−2; 10 semillas |
 | `ponderado_reordenado_proporcion` | En prueba | El principal con su franja dudosa (del 1,5% al 5% de la cartera) reordenada por la segunda etapa |
 | `sin_baja3_reciente_reordenado_proporcion` | En prueba | Lo mismo sobre el competidor |
-| `ponderado_y_sin_baja3_reciente_proporcion` | En prueba | Ensamble del principal y el competidor |
 
 Todas contactan al 2,5% de los clientes de mayor score, el corte que ganó el backtest de 2019. Un competidor pasa a candidato a principal si gana en al menos 3 de los últimos 4 meses medidos y, en el acumulado de esos meses, por más de 6 M (el ruido medido en 2019 entre modelos equivalentes). El cambio lo decide una persona, en `config.yaml`.
 
@@ -77,7 +75,7 @@ Después, una de dos:
 | Carpeta | Contenido |
 |---|---|
 | `pipeline/` | Scripts del pipeline mensual: una etapa por archivo. |
-| `experimentos/` | Búsqueda de hiperparámetros, backtests y diagnósticos, junto con sus resultados. |
+| `experimentos/` | Búsqueda de hiperparámetros, backtests, diagnósticos y pruebas descartadas (por ejemplo, el ensamble del principal y el competidor), junto con sus resultados. |
 | `docs/` | Documentación y criterios de validación. |
 | `input/` | Archivo del mes, con formato `yyyymm.csv`. |
 | `output/` | Recomendación del mes, en formato `churn_yyyymm.csv`. |

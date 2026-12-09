@@ -1,8 +1,7 @@
 """Procesa un mes de punta a punta: python correr_mes.py input/<yyyymm>.csv [--forzar "<motivo>"]
 
 Etapas: ingesta; validación de datos; clases; features; entrenamiento, scoring y calibración de cada modelo;
-segundas etapas que reordenan el score de un modelo; ensambles que promedian los puestos de varios modelos;
-decisión de envíos; desempeño real de m-2, cuyas bajas ya se conocen; métricas; y dashboard. Mide el tiempo de cada etapa.
+segundas etapas que reordenan el score de un modelo; decisión de envíos; desempeño real de m-2, cuyas bajas ya se conocen; métricas; y dashboard. Mide el tiempo de cada etapa.
 Si todas las etapas hasta las métricas terminan, anota el mes en datos/meses_procesados.csv; si una falla, frena y
 el mes se puede volver a correr. El dashboard va después de anotar el mes: si falla, la salida ya está lista.
 Antes de empezar avisa si hay otros procesos usando CPU.
@@ -23,7 +22,6 @@ from pipeline.dashboard import armar_dashboard
 from pipeline.decision import decidir
 from pipeline.drift import medir_drift_contra_entrenamiento
 from pipeline.desempeno import estabilidad_del_score, medir
-from pipeline.ensamble import aplicar_ensamble
 from pipeline.entrenamiento import entrenar, leer_config, opciones_para_modelos
 from pipeline.features import calcular_features, features_vacias
 from pipeline.ingesta import MESES_PROCESADOS, ingestar
@@ -36,8 +34,6 @@ from pipeline.validacion_datos import anotar_forzado, validar
 LIMITE_SEGUNDOS = 15 * 60
 # Carga del último minuto a partir de la cual se avisa: con la VM libre está cerca de 0
 CARGA_QUE_AVISA = 1.0
-# Modelos que no entrenan: se arman con el resultado de otros
-DERIVADOS = ("segunda_etapa_de", "ensamble_de")
 
 
 def medir_drift(mes, config):
@@ -124,7 +120,7 @@ def correr_mes(ruta_csv, forzar=None):
     criticas = [v for v in config.get("variables_criticas", []) if v in validacion["anuladas"]]
 
     predicciones = {}
-    for modelo in [m for m in modelos if not any(clave in config["modelos"][m] for clave in DERIVADOS)]:
+    for modelo in [m for m in modelos if "segunda_etapa_de" not in config["modelos"][m]]:
         sacar = vacias if config["modelos"][modelo].get("sacar_features_vacias") else []
         reloj.medir(f"entrenamiento_{modelo}", entrenar, mes, modelo, config, sacar)
         predicciones[modelo] = reloj.medir(f"scoring_{modelo}", puntuar, mes, modelo, features)
@@ -132,9 +128,6 @@ def correr_mes(ruta_csv, forzar=None):
     for modelo in [m for m in modelos if "segunda_etapa_de" in config["modelos"][m]]:
         predicciones[modelo] = reloj.medir(f"segunda_etapa_{modelo}", aplicar_segunda_etapa, mes, modelo,
                                            predicciones, features, config)
-    # Los ensambles van al final: promedian los puestos de modelos ya puntuados
-    for modelo in [m for m in modelos if "ensamble_de" in config["modelos"][m]]:
-        predicciones[modelo] = reloj.medir(f"ensamble_{modelo}", aplicar_ensamble, mes, modelo, predicciones, config)
     decisiones = reloj.medir("decision", decidir, mes, predicciones, config)
     # Cuánto cambió la distribución del score contra el mes anterior: no necesita esperar las bajas
     estabilidad = estabilidad_del_score(mes)
