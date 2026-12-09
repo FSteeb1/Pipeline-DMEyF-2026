@@ -47,11 +47,11 @@ class Cronometro:
         self.inicio = time.time()
         self.etapas = {}
 
-    def medir(self, etapa, funcion, *args):
+    def medir(self, etapa, funcion, *args, **opciones):
         print(f"[{etapa}] empieza", flush=True)
         comienzo = time.time()
         try:
-            resultado = funcion(*args)
+            resultado = funcion(*args, **opciones)
         except Exception:
             print(f"[{etapa}] falló: el mes no queda procesado", flush=True)
             raise
