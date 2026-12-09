@@ -22,7 +22,7 @@ from pipeline.dashboard import armar_dashboard
 from pipeline.decision import decidir
 from pipeline.drift import medir_drift_contra_entrenamiento
 from pipeline.desempeno import estabilidad_del_score, medir
-from pipeline.entrenamiento import entrenar, leer_config
+from pipeline.entrenamiento import entrenar, leer_config, opciones_para_modelos
 from pipeline.features import calcular_features, features_vacias
 from pipeline.ingesta import MESES_PROCESADOS, ingestar
 from pipeline.reporte import agregar_metricas
@@ -94,8 +94,10 @@ def correr_mes(ruta_csv, forzar=None):
     elif forzar:
         print("--forzar no hizo falta: la validación pasó sin frenar. No queda registrado como forzado", flush=True)
     reloj.medir("clases", calcular_clases)
-    # Las features del mes y del mes conocido (m-2), que se usa para calibrar
-    features = reloj.medir("features", calcular_features, [mes, mes_conocido(mes)])
+    # Las features del mes y del mes conocido (m-2), que se usa para calibrar, con las opciones que pidan los modelos
+    modelos = sorted({e["modelo"] for e in config["estrategias"].values()})
+    features = reloj.medir("features", lambda: calcular_features([mes, mes_conocido(mes)],
+                                                                 **opciones_para_modelos(config, modelos)))
     # Features en NULL para todos los clientes, por una variable anulada o faltante en m, m-1 o m-2.
     # Las del mes se sacan del entrenamiento en los modelos con sacar_features_vacias.
     # Las del mes conocido solo se informan: afectan la calibración, no los envíos.
@@ -105,7 +107,6 @@ def correr_mes(ruta_csv, forzar=None):
     criticas = [v for v in config.get("variables_criticas", []) if v in validacion["anuladas"]]
 
     predicciones = {}
-    modelos = sorted({e["modelo"] for e in config["estrategias"].values()})
     for modelo in [m for m in modelos if "segunda_etapa_de" not in config["modelos"][m]]:
         sacar = vacias if config["modelos"][modelo].get("sacar_features_vacias") else []
         reloj.medir(f"entrenamiento_{modelo}", entrenar, mes, modelo, config, sacar)
