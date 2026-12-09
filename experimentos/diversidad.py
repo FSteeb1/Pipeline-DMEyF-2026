@@ -30,7 +30,7 @@ SALIDA = Path("experimentos/resultados/diversidad_201909_201910.csv")
 
 def con_modelos_guardados(config):
     """Modelos de config.yaml (sin las segundas etapas) que tienen modelos guardados para todos los MESES."""
-    return [m for m, ajustes in config["modelos"].items() if "segunda_etapa_de" not in ajustes
+    return [m for m, ajustes in config["modelos"].items() if "segunda_etapa_de" not in ajustes and "ensamble_de" not in ajustes
             and all(any((CARPETA_MODELOS / m / str(mes)).glob("semilla_*.txt")) for mes in MESES)]
 
 

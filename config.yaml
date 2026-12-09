@@ -218,6 +218,16 @@ modelos:
     sacar_derivadas_de_fechas: true
 
 
+  # Ensamble del principal y el competidor (pipeline/ensamble.py): promedia el puesto que le da cada uno a cada
+  # cliente. No entrena: usa los dos modelos que ya se entrenan cada mes. Backtest 2019 (experimentos/diversidad.py,
+  # 201909 + 201910): 560,8 M, +4,4 M contra el ponderado (debajo del margen de 6 M) y +9,9 M contra
+  # sin_baja3_reciente. Estrategia en prueba desde el 9-dic, para ver cómo le va en 2020, sin reemplazar a ninguna
+  ponderado_y_sin_baja3_reciente:
+    nombre: Ponderado y sin BAJA+3 reciente
+    nombre_negocio: Actual y con datos más recientes
+    descripcion: Combina el modelo actual con el que aprende de un mes más cercano, promediando el lugar que cada uno le da a cada cliente.
+    ensamble_de: [ponderado, sin_baja3_reciente]
+
   # Segunda etapa sobre el ponderado (pipeline/segunda_etapa.py): reordena la franja dudosa de su ranking con un
   # modelo chico entrenado con la franja de m-3 y m-2. No entrena un modelo propio. Backtest 2019 (201909 y 201910):
   # -3,3 M contra el ponderado; queda como estrategia para seguir en 2020, sin reemplazar al campeón
@@ -418,6 +428,10 @@ estrategias:
     valor: 0.025
   sin_baja3_reciente_reordenado_proporcion:
     modelo: sin_baja3_reciente_reordenado
+    regla: proporcion
+    valor: 0.025
+  ponderado_y_sin_baja3_reciente_proporcion:
+    modelo: ponderado_y_sin_baja3_reciente
     regla: proporcion
     valor: 0.025
 
