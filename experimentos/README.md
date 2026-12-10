@@ -4,9 +4,9 @@ Todo lo que se probó para armar el pipeline, incluido lo que se descartó. Los 
 
 ## Cómo se compara
 
-- **Meses de prueba:** 201909 y 201910. Las decisiones se tomaron solo con 2019; 2020 queda para la clase. Algunas pruebas suman 201906, 201907 o 201908, y lo dicen.
+- **Meses de prueba:** 201909 y 201910. Las decisiones se tomaron solo con 2019. Algunas pruebas suman 201906, 201907 o 201908 (está aclarado en cada caso).
 - **Ganancia:** la de contactar al 2,5% de los clientes de mayor score (la regla de envíos del pipeline), en millones, sumando los dos meses.
-- **Criterio, fijado antes de correr cada prueba:** un cambio se adopta si gana más de 6 M en la suma, que es el ruido medido en 2019 entre modelos equivalentes, y si el mes sigue entrando en 15 minutos. Las reglas que protegen contra datos rotos se adoptan si no pierden más de 6 o 7 M, porque 2019 no tiene roturas del tamaño de las de 2020.
+- **Criterio preestablecido:** un cambio se adopta si gana más de 6 M en la suma, que es el ruido medido en 2019 entre modelos equivalentes, y si el mes sigue entrando en 15 minutos. Las reglas que protegen contra datos rotos se adoptan si no pierden más de 6 o 7 M, porque 2019 no tiene roturas del tamaño de las de 2020.
 - **Modelos de prueba:** los que siguen en `config.yaml` están fuera de las estrategias, así que no se entrenan en el mes. Se corren con `python -m experimentos.backtest --modelo <modelo> --meses 201909 201910`. Los que se adoptaron o se borraron ya no están en `config.yaml`, pero su resultado queda en `resultados/`.
 
 ## Regla de envíos
