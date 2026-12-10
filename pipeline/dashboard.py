@@ -52,7 +52,9 @@ FUENTES = Path("pipeline/fuentes")
 ARCHIVOS_DE_FUENTES = [("DM Sans", "DMSans.woff2", "400 700"), ("DM Mono", "DMMono-400.woff2", "400"),
                        ("DM Mono", "DMMono-500.woff2", "500"), ("Newsreader", "Newsreader.woff2", "400 500")]
 LIMITE_SEGUNDOS = 15 * 60
-# Diferencia mensual de ganancia entre dos modelos equivalentes, medida en 2019 (backtest del 3-dic)
+# Diferencia mensual de ganancia entre dos modelos equivalentes. Es un orden de magnitud estimado con 2019: en la
+# búsqueda de 201908, la ganancia de pruebas casi iguales varía con un desvío de 2 a 4 M, así que la diferencia
+# entre dos corridas parecidas ronda los 3 a 6 M por mes (auditoría del 3-dic). No usa meses de 2020
 RUIDO_MENSUAL = 6_000_000
 # Por debajo de esta proporción de clientes que siguen, el mes se revisa (umbral de aviso de la validación)
 PERMANENCIA_QUE_AVISA = 0.99

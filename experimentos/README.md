@@ -20,7 +20,7 @@ Todo lo que se probó para armar el pipeline, incluido lo que se descartó. Los 
 
 | Prueba | Resultado | Decisión | Archivos |
 |---|---|---|---|
-| Saltear los meses con más de 5 variables anuladas (`ponderado_sin_meses_rotos`) | +9,9 M (+2,2 y +7,7) | Adoptada | `backtest_2019_ponderado_sin_meses_rotos_201909-201910.csv` |
+| Saltear los meses con más de 5 variables anuladas (`ponderado_sin_meses_rotos`) | +9,9 M (+2,2 y +7,7) | Adoptada la idea, con otra regla: un mes no entra si se anuló alguna variable crítica (lista fija en `config.yaml`), por principio. Esa regla no actúa en 201909 ni en 201910, así que este resultado no la mide | `backtest_2019_ponderado_sin_meses_rotos_201909-201910.csv` |
 | Entrenar sin las features vacías en el mes a puntuar (`ponderado_sin_vacias`, en 201906, 201907 y 201910) | +1,1 M (+1,1, −6,6 y +6,6); criterio: no perder más de 7 M | Adoptada | `backtest_2019_ponderado_sin_vacias_201906-201907-201910.csv`; base: `backtest_2019_ponderado_201906-201907-201909-201910.csv` |
 | Ventana de 5 meses (`ponderado_5_meses`) | +3,3 M; de 100 a 150 s más por mes | Descartada | `backtest_2019_ponderado_5_meses_201908-201909-201910.csv` |
 | Ventanas de 4 y 6 meses, 5 meses salteando los rotos y 6 meses con peso por mes | −1,1, +1,1, −1,1 y −2,2 M; las largas tardan de 480 a 620 s en entrenar | Descartadas: la ventana no mueve la ganancia. Queda la de 3 meses | `backtest_2019_ponderado_{4_meses,6_meses,5_meses_sin_rotos,6_meses_pesos}_201909-201910.csv` |
@@ -34,6 +34,12 @@ Todo lo que se probó para armar el pipeline, incluido lo que se descartó. Los 
 | Comportamiento contra el propio pasado: productos sin tener y cerrados, dinero que entra y sale, meses desde el máximo (`ponderado_comportamiento`) | +5,5 M | Descartada, debajo del margen de 6 M | `backtest_2019_ponderado_comportamiento_201909-201910.csv` |
 | Lo mismo en el competidor (`sin_baja3_reciente_comportamiento`) | −11,0 M | Descartada | `backtest_2019_sin_baja3_reciente_comportamiento_201909-201910.csv` |
 | Sacar la historia del resumen de tarjeta (derivadas de `Visa_*` y `Master_*`): primero se midió su drift | Las derivadas de los montos casi no se mueven; el cambio fuerte está en las de cuatro fechas (`fechaalta` y `Fvencimiento` de Visa y Master), que dependen del calendario y no del cliente | Se sacaron solo las 20 derivadas de esas fechas, por principio y sin backtest | `drift_resumen_tarjeta.py`; `drift_resumen_tarjeta.csv` |
+
+## Hilos
+
+| Prueba | Resultado | Decisión | Archivos |
+|---|---|---|---|
+| Entrenar el principal para 201910 con 4, 7 y 8 hilos (3-dic, VM de 8 vCPU) | 80 a 82 s con los tres | `hilos: 8` en todos los modelos, para que el valor quede escrito y el resultado no dependa de la máquina | Sin archivo: se midió a mano |
 
 ## Clases y pesos
 

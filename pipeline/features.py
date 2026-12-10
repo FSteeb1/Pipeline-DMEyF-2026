@@ -17,7 +17,6 @@ import sys
 from pathlib import Path
 
 import duckdb
-import pandas as pd
 import yaml
 
 from pipeline.validacion_datos import CARPETA_HISTORIA, ESQUEMA, leer_esquema
