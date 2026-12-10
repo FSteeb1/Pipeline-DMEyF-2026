@@ -75,6 +75,7 @@ section.franja th { background: var(--blanco); }
 td { padding: 9px 12px; border-bottom: 1px solid var(--linea); font-size: 15px; }
 td.var { font: 400 14px var(--sans); }
 td.var small { font: 400 12px var(--mono); color: var(--azul-gris); margin-left: 8px; }
+.lista-modelos p { font: 400 16px/1.55 var(--sans); margin: 10px 0 0; max-width: 980px; }
 .resumen p { font: 400 19px/1.45 var(--serif); margin: 8px 0 0; max-width: 900px; }
 td.accion { font-size: 14px; color: var(--azul-gris); }
 td.n, th.n { text-align: right; }
@@ -138,6 +139,10 @@ td.n, th.n { text-align: right; }
 </div>
 
 <div class="vista" id="modelo" hidden>
+  <section class="franja">
+    <div class="rotulo">Modelos</div>
+    <div class="lista-modelos" id="lista-modelos"></div>
+  </section>
   <section>
     <div class="rotulo">Desempeño</div>
     <div class="conclusion" id="conclusion-modelo"></div>
@@ -423,13 +428,15 @@ function vistaAlternativo(lista) {
   ], base(280, { yaxis: { range: [-techo, techo], zeroline: true, zerolinecolor: C.tinta, ticksuffix: " M" }, layout: {
       xaxis: { type: "category", showgrid: false, linecolor: "rgba(0,0,0,0)", ticks: "" },
       shapes: acumulada ? [] : [{ type: "rect", xref: "paper", x0: 0, x1: 1, y0: -ruido, y1: ruido, fillcolor: "#e9edf1", line: { width: 0 }, layer: "below" }] } }));
-  $("lectura-alternativo").innerHTML = (alt.descripcion ? `<p>${alt.descripcion}</p>` : "") + (acumulada ? "<p>Suma de las diferencias hasta cada mes.</p>"
+  const descripcion = (MESES[estado.i].descripciones || {})[alt.modelo] || alt.descripcion;
+  $("lectura-alternativo").innerHTML = (descripcion ? `<p>${descripcion}</p>` : "") + (acumulada ? "<p>Suma de las diferencias hasta cada mes.</p>"
     : `<p>La franja marca lo que varían dos modelos equivalentes de un mes a otro (± ${millones(DATOS.ruido)}).</p>`);
 }
 
 // ---------- Modelo ----------
 function vistaModelo() {
   const m = MESES[estado.i], lista = medidos(), metrica = estado["metrica-modelo"], ultimo = lista[lista.length - 1];
+  $("lista-modelos").innerHTML = EST.map(e => `<p><b>${e.nombre_rol}</b> (${e.nombre}). ${(m.descripciones || {})[e.modelo] || ""}</p>`).join("");
   $("bloque-modelo").hidden = !ultimo;
   if (!ultimo) $("conclusion-modelo").textContent = "Todavía no hay meses medidos.";
   else if (metrica === "curva") graficoCurva(ultimo);
@@ -595,13 +602,13 @@ function menu() {
     return `<li><button data-mes="${i}" aria-current="${i === estado.i}"><span>${etiqueta(m.mes)}${marca}</span><small>${nota}</small></button></li>`;
   }).join("");
   const diag = MESES[estado.i].diagnostico.clase;
-  $("lista-vistas").innerHTML = [["negocio", "Negocio"], ["modelo", "Modelo"], ["avisos", "Avisos"]].map(([v, n]) =>
+  $("lista-vistas").innerHTML = [["negocio", "Comercial"], ["modelo", "Modelo"], ["avisos", "Avisos"]].map(([v, n]) =>
     `<li><button data-vista="${v}" aria-current="${v === estado.vista}"><span>${n}</span>${v === "avisos" ? `<small>${diag}</small>` : ""}</button></li>`).join("");
   $("selector-alternativo").innerHTML = ALTERNATIVOS.map(a => `<button data-valor="${a.clave}" aria-pressed="${a.clave === estado.alternativo}">${a.nombre}</button>`).join("");
 }
 function actualizar() {
   menu();
-  $("ruta").textContent = "Churn / " + { negocio: "Negocio", modelo: "Modelo", avisos: "Avisos" }[estado.vista];
+  $("ruta").textContent = "Churn / " + { negocio: "Comercial", modelo: "Modelo", avisos: "Avisos" }[estado.vista];
   $("titulo").textContent = `${nombreMes(MESES[estado.i].mes)} ${Math.floor(MESES[estado.i].mes / 100)}`;
   document.querySelectorAll(".vista").forEach(v => v.hidden = v.id !== estado.vista);
   ({ negocio: vistaNegocio, modelo: vistaModelo, avisos: vistaAvisos })[estado.vista]();

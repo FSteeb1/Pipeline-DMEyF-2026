@@ -29,12 +29,12 @@ from plotly.offline import get_plotlyjs
 
 from pipeline.decision import CARPETA_DECISIONES
 from pipeline.desempeno import corrida_que_lo_mide
-from pipeline.entrenamiento import CARPETA_MODELOS, leer_config
-from pipeline.features import SUFIJOS_HISTORIA_CURADA
+from pipeline.entrenamiento import CARPETA_MODELOS, REGISTRO, leer_config, leer_hiperparametros, mes_de_periodo
+from pipeline.features import SUFIJOS_HISTORIA_CURADA, periodo
 from pipeline.ganancia import COSTO_ESTIMULO, GANANCIA_ACIERTO
 from pipeline.ingesta import mes_anterior
 from pipeline.reporte import CURVAS, METRICAS
-from pipeline.scoring import leer_clase
+from pipeline.scoring import MESES_HASTA_CONOCIDO, leer_clase
 from pipeline.validacion_datos import CARPETA_CALIDAD, CARPETA_HISTORIA, guardar, leer_forzados
 
 DASHBOARD = Path("reportes/dashboard.html")
@@ -381,6 +381,82 @@ def lift(aciertos, envios, bajas, clientes):
     return (aciertos / envios) / (bajas / clientes)
 
 
+def leer_registro():
+    """{(modelo, mes a predecir): meses con que entrenó}, de la última vez que se entrenó cada uno."""
+    if not REGISTRO.exists():
+        return {}
+    registro = pd.read_csv(REGISTRO).drop_duplicates(["modelo", "mes_a_predecir"], keep="last")
+    return {(m, int(p)): [int(x) for x in str(s).split()]
+            for m, p, s in zip(registro["modelo"], registro["mes_a_predecir"], registro["meses_entrena"])}
+
+
+def con_coma(numero, decimales=2):
+    return f"{numero:.{decimales}f}".replace(".", ",")
+
+
+def nombres_de_meses(meses):
+    """[201912, 202001, 202002] -> "diciembre de 2019, enero y febrero de 2020"."""
+    por_anio = {}
+    for mes in meses:
+        por_anio.setdefault(mes // 100, []).append(NOMBRES_DE_MES[mes % 100 - 1])
+    return ", ".join(f"{enumerar(nombres)} de {anio}" for anio, nombres in por_anio.items())
+
+
+def proporcion_en_palabras(proporcion):
+    if proporcion >= 0.8:
+        return "casi todas"
+    if proporcion >= 0.65:
+        return "tres cuartos"
+    return "la mitad" if proporcion >= 0.4 else "menos de la mitad"
+
+
+def describir_modelo_base(nombre, ajustes, mes, registro, principal):
+    """Clases y pesos, ventana de entrenamiento del mes y, si no es el principal, en qué difiere de él."""
+    params, pesos, arboles, _ = leer_hiperparametros(ajustes["hiperparametros"])
+    clases = ["BAJA+2 con peso 1"] + [f"{clase} con peso {con_coma(peso)}" for clase, peso in sorted(pesos.items())]
+    texto = enumerar(clases) + ("." if "BAJA+3" in pesos else "; las BAJA+3 cuentan como clientes que siguen.")
+    desde, hasta = ajustes["meses_atras_desde"], ajustes["meses_atras_hasta"]
+    teoricos = [mes_de_periodo(periodo(mes) - atras) for atras in range(desde, hasta - 1, -1)]
+    reales = registro.get((nombre, mes), teoricos)
+    salteados = [m for m in teoricos if m not in reales]
+    texto += f" Ventana de {hasta} a {desde} meses atrás ({nombres_de_meses(reales)}"
+    texto += (f"; se salteó {nombres_de_meses(salteados)} por variables críticas en cero)." if salteados else ").")
+    if principal is None:
+        return texto
+    params_p, _, arboles_p, _ = principal
+    diferencias = []
+    if arboles != arboles_p:
+        diferencias.append(f"usa {arboles} árboles en lugar de {arboles_p}")
+    if proporcion_en_palabras(params["feature_fraction"]) != proporcion_en_palabras(params_p["feature_fraction"]):
+        diferencias.append(f"cada árbol mira {proporcion_en_palabras(params['feature_fraction'])} de las variables en lugar de "
+                           f"{proporcion_en_palabras(params_p['feature_fraction'])}")
+    if params["min_data_in_leaf"] != params_p["min_data_in_leaf"]:
+        diferencias.append(f"pide al menos {params['min_data_in_leaf']} clientes por hoja en lugar de {params_p['min_data_in_leaf']}")
+    if params.get("max_bin") != params_p.get("max_bin"):
+        diferencias.append(f"distingue {'más' if params['max_bin'] > params_p['max_bin'] else 'menos'} valores dentro de cada variable")
+    return texto + (f" Frente al principal: {enumerar(diferencias)}." if diferencias else "")
+
+
+def describir_modelos(config, estrategias, mes, registro):
+    """{modelo: descripción breve para el mes}: la de la vista Modelo y la del alternativo en la vista Comercial."""
+    principal = config["modelos"][estrategias[0]["modelo"]]
+    hiper_principal = leer_hiperparametros(principal["hiperparametros"])
+    textos = {}
+    for e in estrategias:
+        ajustes = config["modelos"][e["modelo"]]
+        if "segunda_etapa_de" in ajustes:
+            menor, mayor = (100 * f for f in ajustes["franja"])
+            conocidos = [mes_de_periodo(periodo(mes) - atras) for atras in (MESES_HASTA_CONOCIDO + 1, MESES_HASTA_CONOCIDO)]
+            textos[e["modelo"]] = (
+                "Un segundo modelo parte de las predicciones de su modelo base y reordena a los clientes que quedaron "
+                f"cerca del límite de contacto (entre el {con_coma(menor, 1)}% y el {con_coma(mayor, 0)}% del total de clientes). "
+                f"Se entrena con los dos últimos meses conocidos ({nombres_de_meses(conocidos)}).")
+        else:
+            textos[e["modelo"]] = describir_modelo_base(e["modelo"], ajustes, mes, registro,
+                                                        None if e["rol"] == "actual" else hiper_principal)
+    return textos
+
+
 def describir_estrategias(config):
     """Clave, nombres, descripción, modelo y rol de cada estrategia; la campeona primero. `nombre` es el técnico
     (vista Modelo); `nombre_negocio` y `descripcion`, los de la vista Negocio. Si faltan, se usa el técnico."""
@@ -393,6 +469,7 @@ def describir_estrategias(config):
         nombre = ajustes.get("nombre", modelo)
         estrategias.append({"clave": e, "modelo": modelo, "nombre": nombre,
                             "nombre_negocio": ajustes.get("nombre_negocio", nombre),
+                            "nombre_rol": ajustes.get("nombre_rol", nombre),
                             "descripcion": ajustes.get("descripcion", ""),
                             "rol": "actual" if e == campeona else "alternativo"})
     return estrategias
@@ -452,8 +529,10 @@ def armar_datos():
     perfiles = config.get("perfiles")
     forzados = leer_forzados()
     meses = [datos_del_mes(tabla, m, estrategias, set(criticas), curvas, perfiles, forzados) for m in procesados]
+    registro = leer_registro()
     for i, m in enumerate(meses):
         m["resumen"] = resumen(meses, i, estrategias[0]["clave"])
+        m["descripciones"] = describir_modelos(config, estrategias, m["mes"], registro)
     return {
         "estrategias": estrategias, "criticas": criticas, "ruido": RUIDO_MENSUAL, "limite_segundos": LIMITE_SEGUNDOS,
         "ganancia_acierto": GANANCIA_ACIERTO, "costo_estimulo": COSTO_ESTIMULO,
