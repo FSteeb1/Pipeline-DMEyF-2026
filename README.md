@@ -44,8 +44,8 @@ Todo está en `config.yaml`.
 
 | Estrategia | Rol | Modelo |
 |---|---|---|
-| `ponderado_proporcion` | Principal: su recomendación es la que se entrega | LightGBM con BAJA+2 como positivo y BAJA+1 y BAJA+3 con pesos buscados por Optuna; entrena con m−5 a m−3; historia curada; 10 semillas |
-| `sin_baja3_reciente_proporcion` | Competidor | LightGBM con BAJA+2 y BAJA+1 con peso; entrena con m−4 a m−2; 10 semillas |
+| `ponderado_proporcion` | Principal: su recomendación es la que se entrega | LightGBM con BAJA+2 como positivo y BAJA+1 y BAJA+3 con pesos buscados por Optuna; entrena con m−5 a m−3; historia curada; 20 semillas |
+| `sin_baja3_reciente_proporcion` | Competidor | LightGBM con BAJA+2 y BAJA+1 con peso; entrena con m−4 a m−2; 20 semillas |
 | `ponderado_reordenado_proporcion` | En prueba | El principal con su franja dudosa (del 1,5% al 5% de la cartera) reordenada por la segunda etapa |
 | `sin_baja3_reciente_reordenado_proporcion` | En prueba | Lo mismo sobre el competidor |
 
@@ -79,9 +79,13 @@ Después, una de dos:
 | `docs/` | Documentación y criterios de validación. |
 | `input/` | Archivo del mes, con formato `yyyymm.csv`. |
 | `output/` | Recomendación del mes, en formato `churn_yyyymm.csv`. |
-| `datos/` | Copias de los archivos, historia validada, calidad, clases, predicciones, decisiones, meses procesados y meses forzados. |
+| `datos/` | Copias de los archivos, historia validada, calidad, clases, predicciones, decisiones, meses procesados, meses forzados y, en `datos/features/`, las features de cada mes ya calculadas. |
 | `modelos/` | Modelos entrenados por mes y `registro.csv`, con los meses y parámetros de entrenamiento de cada modelo. |
 | `reportes/` | Tabla histórica de métricas, curvas de ganancia y dashboard. |
+
+## Features guardadas
+
+Las features de cada mes se calculan una vez y se guardan en `datos/features/<opciones>/<mes>.parquet`. Junto a cada mes queda una huella de todo lo que las define (el código de `pipeline/features.py`, el esquema, la lista de `historia_curada`, las opciones del modelo y los archivos de historia de ese mes y los anteriores): si algo cambia, el mes se recalcula solo. Si leer o guardar falla, se calculan como siempre y el mes sigue. Para prearmar meses: `python -m pipeline.features --guardar <yyyymm> ...`. En 202005, el mes más pesado, el procesamiento bajó de 801 a 636 s con los mismos envíos.
 
 ## Reproducibilidad
 
