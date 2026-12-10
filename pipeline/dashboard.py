@@ -437,6 +437,50 @@ def describir_modelo_base(nombre, ajustes, mes, registro, principal):
     return texto + (f" Frente al principal: {enumerar(diferencias)}." if diferencias else "")
 
 
+def meses_cortos(meses):
+    """[201912, 202001, 202002] -> "dic 2019, ene y feb 2020"."""
+    por_anio = {}
+    for mes in meses:
+        por_anio.setdefault(mes // 100, []).append(NOMBRES_DE_MES[mes % 100 - 1][:3])
+    return ", ".join(f"{enumerar(nombres)} {anio}" for anio, nombres in por_anio.items())
+
+
+# Filas de la ficha comparativa de los modelos, en orden
+FILAS_DE_LA_FICHA = ["Clases y pesos", "Ventana de entrenamiento", "Árboles", "Velocidad de aprendizaje", "Hojas por árbol",
+                     "Clientes mínimos por hoja", "Variables que mira cada árbol", "Valores que distingue por variable",
+                     "Clientes que siguen en la muestra", "Semillas", "Reordenamiento del corte"]
+
+
+def ficha_de_modelos(config, estrategias, mes, registro):
+    """{modelo: [valor de cada fila de FILAS_DE_LA_FICHA]} para el mes. Un modelo reordenado muestra los datos de
+    su modelo base y, en la última fila, la franja y los meses de la segunda etapa."""
+    ficha = {}
+    for e in estrategias:
+        ajustes = config["modelos"][e["modelo"]]
+        base = ajustes.get("segunda_etapa_de", e["modelo"])
+        ajustes_base = config["modelos"][base]
+        params, pesos, arboles, _ = leer_hiperparametros(ajustes_base["hiperparametros"])
+        clases = " · ".join(["BAJA+2: 1"] + [f"{clase}: {con_coma(peso)}" for clase, peso in sorted(pesos.items())])
+        if "BAJA+3" not in pesos:
+            clases += " · BAJA+3: como si siguiera"
+        desde, hasta = ajustes_base["meses_atras_desde"], ajustes_base["meses_atras_hasta"]
+        teoricos = [mes_de_periodo(periodo(mes) - atras) for atras in range(desde, hasta - 1, -1)]
+        reales = registro.get((base, mes), teoricos)
+        if "segunda_etapa_de" in ajustes:
+            menor, mayor = (100 * f for f in ajustes["franja"])
+            conocidos = [mes_de_periodo(periodo(mes) - atras) for atras in (MESES_HASTA_CONOCIDO + 1, MESES_HASTA_CONOCIDO)]
+            reordena = (f"Del {con_coma(menor, 1)}% al {con_coma(mayor, 0)}% del total de clientes, con "
+                        f"{meses_cortos(conocidos)} ({ajustes.get('semillas', 1)} semillas)")
+        else:
+            reordena = "No"
+        ficha[e["modelo"]] = [
+            clases, f"{hasta} a {desde} meses atrás ({meses_cortos(reales)})", f"{arboles:,}".replace(",", "."),
+            con_coma(params["learning_rate"], 3), str(params["num_leaves"]), str(params["min_data_in_leaf"]),
+            f"{round(100 * params['feature_fraction'])}%", str(params.get("max_bin", 255)),
+            f"{round(100 * ajustes_base['muestra_continua'])}%", str(ajustes_base.get("semillas", 1)), reordena]
+    return ficha
+
+
 def describir_modelos(config, estrategias, mes, registro):
     """{modelo: descripción breve para el mes}: la de la vista Modelo y la del alternativo en la vista Comercial."""
     principal = config["modelos"][estrategias[0]["modelo"]]
@@ -533,10 +577,11 @@ def armar_datos():
     for i, m in enumerate(meses):
         m["resumen"] = resumen(meses, i, estrategias[0]["clave"])
         m["descripciones"] = describir_modelos(config, estrategias, m["mes"], registro)
+        m["ficha"] = ficha_de_modelos(config, estrategias, m["mes"], registro)
     return {
         "estrategias": estrategias, "criticas": criticas, "ruido": RUIDO_MENSUAL, "limite_segundos": LIMITE_SEGUNDOS,
         "ganancia_acierto": GANANCIA_ACIERTO, "costo_estimulo": COSTO_ESTIMULO,
-        "regla": config["cambio_de_campeona"], "meses": meses,
+        "regla": config["cambio_de_campeona"], "meses": meses, "filas_de_la_ficha": FILAS_DE_LA_FICHA,
         "drift": {"meses": procesados, **drift},
         "drift_entrenamiento": {"meses": procesados, **drift_entrenamiento},
         # Las variables de los dos mapas, sin repetir, en el orden en que aparecen
