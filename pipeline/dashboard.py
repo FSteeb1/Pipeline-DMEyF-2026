@@ -109,7 +109,8 @@ def tardo_demasiado(segundos):
 
 
 def motivo_de_tiempo(segundos):
-    return f"el mes tardó {int(segundos // 60)} minutos, más que el límite de 15"
+    return (f"el mes tardó más de {LIMITE_SEGUNDOS // 60} minutos en procesarse "
+            f"({int(segundos // 60)} min {int(round(segundos % 60))} s)")
 
 
 def motivo_forzado(forzado):

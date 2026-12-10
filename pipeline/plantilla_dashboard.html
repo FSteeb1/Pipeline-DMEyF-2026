@@ -207,10 +207,10 @@ td.n, th.n { text-align: right; }
     <div class="cabecera-grafico"><div class="rotulo">Cómo cambió la variable</div><select id="variable-distribucion" aria-label="Variable"></select></div>
     <div class="conclusion" id="conclusion-distribucion"></div>
     <div class="mitades">
-      <div><div class="cabecera-grafico"><h3>Valores distintos de cero, por mes</h3></div><div id="g-distribucion"></div></div>
+      <div><div class="cabecera-grafico"><h3>Valores de los clientes que no están en cero, por mes</h3></div><div id="g-distribucion"></div></div>
       <div><div class="cabecera-grafico"><h3>Clientes en cero o sin dato</h3></div><div id="g-ceros"></div></div>
     </div>
-    <p class="nota">La caja va del percentil 25 al 75 y la raya del medio es la mediana; las líneas, del percentil 5 al 95. Se calcula sin los ceros, que se muestran a la derecha.</p>
+    <p class="nota">Cada caja resume, para ese mes, los valores de los clientes que no están en cero. La caja abarca a la mitad central de esos clientes (del percentil 25 al 75) y la raya dentro de la caja es la mediana: la mitad de los clientes está por encima y la otra mitad por debajo. Las líneas llegan hasta los percentiles 5 y 95. Los clientes en cero o sin dato se muestran a la derecha.</p>
   </section>
 </div>
 </main>
@@ -260,9 +260,10 @@ const resaltar = (lista, elegido, color) => lista.map(x => x === elegido ? color
 // ---------- Negocio ----------
 function vistaNegocio() {
   const m = MESES[estado.i], anterior = MESES[estado.i - 1];
-  $("resumen").innerHTML = (m.resumen || []).map(f => `<p>${f}</p>`).join("");
-  $("rotulo-campana").textContent = "Campaña de " + nombreMes(m.mes).toLowerCase();
-  $("conclusion-campana").textContent = `Contactar a ${miles(m.envios)} clientes, con una inversión de ${millones(m.costo)}.`;
+  // El encabezado de cada frase (hasta los dos puntos) va en negrita
+  $("resumen").innerHTML = (m.resumen || []).map(f => `<p>${f.replace(/^([^:]+:)/, "<b>$1</b>")}</p>`).join("");
+  $("rotulo-campana").textContent = "Recomendación para " + nombreMes(m.mes).toLowerCase();
+  $("conclusion-campana").textContent = `Contactar ${miles(m.envios)} clientes (${millones(m.costo)}).`;
   const delta = anterior ? m.envios - anterior.envios : null;
   $("fila-campana").innerHTML = `
     <div class="dato"><div class="v">${miles(m.envios)}</div><div class="t">clientes a contactar</div><div class="d">${delta === null ? "" : `<span class="${delta >= 0 ? "sube" : "baja"}">${delta >= 0 ? "▲" : "▼"} ${miles(Math.abs(delta))}</span> vs. ${nombreMes(anterior.mes).toLowerCase()}`}</div></div>
@@ -481,7 +482,9 @@ const SERIES_MODELO = {
     lectura: "<p>Precisión de los envíos dividida por la tasa de bajas del mes, en el corte de cada estrategia. 1× es contactar al azar.</p>",
     hover: "%{y:.1f}×", yaxis: { rangemode: "tozero", ticksuffix: "×" }, referencia: 1 },
   calibracion: { titulo: "Bajas esperadas sobre reales", conclusion: "Cuánto se acerca la probabilidad informada a las bajas que hubo.",
-    lectura: "<p>1× es una probabilidad bien calibrada. Los envíos no dependen de ella: salen del orden.</p>", hover: "%{y:.2f}×",
+    lectura: "<p>El modelo le asigna a cada cliente una probabilidad de irse. Sumándolas se obtienen las bajas que esperaba para el mes, y el gráfico las divide por las bajas que hubo.</p>"
+      + "<p>1× es una probabilidad bien calibrada: esperaba tantas bajas como hubo. 2× es que esperaba el doble.</p>"
+      + "<p>A quién contactar no depende de esta escala: sale del orden de los clientes, no del valor de la probabilidad.</p>", hover: "%{y:.2f}×",
     yaxis: { rangemode: "tozero", ticksuffix: "×" }, referencia: 1 },
 };
 function graficoSerie(lista, metrica) {
